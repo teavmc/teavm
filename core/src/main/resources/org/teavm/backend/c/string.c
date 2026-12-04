@@ -54,16 +54,24 @@ size_t teavm_mbSize(char16_t* javaChars, int32_t javaCharsCount) {
 
 int32_t teavm_c16Size(char* cstring, size_t count) {
     mbstate_t state = {0};
+    /* A real buffer, not NULL: glibc stores the second half of a surrogate pair through pc16 without checking it. */
+    char16_t unit;
     int32_t sz = 0;
-    while (count > 0) {
-        size_t result = mbrtoc16(NULL, cstring, count, &state);
-        if (result == (size_t) -1) {
-            break;
-        } else if ((int) result >= 0) {
+    while (1) {
+        size_t result = mbrtoc16(&unit, cstring, count, &state);
+        if (result == (size_t) -3) {
+            /* the second half of a surrogate pair: one more char, no input consumed; it is still pending after
+               the last byte when the string ends with such a character */
             sz++;
-            count -= result;
-            cstring += result;
+            continue;
         }
+        if (count == 0 || result == (size_t) -1 || result == (size_t) -2) {
+            /* the end, an invalid sequence, or the string ends inside one: the conversion loops stop there too */
+            break;
+        }
+        sz++;
+        count -= result;
+        cstring += result;
     }
 
     return sz;
