@@ -23,6 +23,10 @@
     #include <Windows.h>
 #endif
 
+#if TEAVM_THREADS
+    #include "threads.h"
+#endif
+
 char *teavm_beforeClasses;
 
 double teavm_rand() {
@@ -38,6 +42,9 @@ void teavm_beforeInit() {
 
     teavm_initFiber();
     teavm_initTime();
+    #if TEAVM_THREADS
+        teavm_threads_init();
+    #endif
 }
 
 TeaVM_Array* teavm_parseArguments(int argc, char** argv) {

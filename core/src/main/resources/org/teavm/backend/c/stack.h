@@ -100,4 +100,8 @@ typedef struct TeaVM_StackFrame {
 #define TEAVM_GET_NEXT_FRAME(frame) (((TeaVM_StackFrame*) (frame))->next)
 #define TEAVM_GET_CALL_SITE_ID(frame) (((TeaVM_StackFrame*) (frame))->callSiteId)
 
-extern TeaVM_StackFrame* teavm_stackTop;
+#if TEAVM_THREADS
+    extern _Thread_local TeaVM_StackFrame* teavm_stackTop;
+#else
+    extern TeaVM_StackFrame* teavm_stackTop;
+#endif

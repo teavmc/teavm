@@ -449,6 +449,16 @@ public class ClassGenerator {
         String clinitName = context.getNames().forMethod(
                 new MethodReference(cls.getName(), "<clinit>", ValueType.VOID));
         codeWriter.print("TeaVM_Class* cls = (TeaVM_Class*) &").print(classInstanceName).println(";");
+        if (context.isThreads()) {
+            includes.includePath("threads.h");
+            codeWriter.println("if (!(__atomic_load_n(&cls->flags, __ATOMIC_ACQUIRE) & INT32_C("
+                    + RuntimeClass.INITIALIZED + ")) && teavm_threads_classInitBegin(cls)) {").indent();
+            codeWriter.print(clinitName).println("();");
+            codeWriter.println("teavm_threads_classInitEnd(cls);");
+            codeWriter.outdent().println("}");
+            codeWriter.outdent().println("}");
+            return;
+        }
         codeWriter.println("if (!(cls->flags & INT32_C(" + RuntimeClass.INITIALIZED + "))) {").indent();
         codeWriter.println("cls->flags |= INT32_C(" + RuntimeClass.INITIALIZED + ");");
         codeWriter.print(clinitName).println("();");

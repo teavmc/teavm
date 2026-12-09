@@ -84,6 +84,7 @@ import org.teavm.backend.c.intrinsic.StringIntrinsic;
 import org.teavm.backend.c.intrinsic.StringsIntrinsic;
 import org.teavm.backend.c.intrinsic.StructureIntrinsic;
 import org.teavm.backend.c.intrinsic.SystemIntrinsic;
+import org.teavm.backend.c.intrinsic.ThreadsIntrinsic;
 import org.teavm.backend.c.intrinsic.reflection.AnnotationConstructorIntrinsic;
 import org.teavm.backend.c.intrinsic.reflection.AnnotationDataIntrinsic;
 import org.teavm.backend.c.intrinsic.reflection.AnnotationInfoIntrinsic;
@@ -111,6 +112,8 @@ import org.teavm.backend.c.runtime.CResources;
 import org.teavm.backend.c.transform.CFileSystemTransformer;
 import org.teavm.backend.c.transform.ClassLoaderCResourceTransformation;
 import org.teavm.backend.c.transform.SynchronizedMethodTransformer;
+import org.teavm.backend.c.transform.ThreadsDependencyListener;
+import org.teavm.backend.c.transform.ThreadsTransformer;
 import org.teavm.backend.lowlevel.analyze.LowLevelInliningFilterFactory;
 import org.teavm.backend.lowlevel.dependency.BufferDependencyListener;
 import org.teavm.backend.lowlevel.dependency.ExceptionHandlingDependencyListener;
@@ -224,6 +227,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private SimpleStringPool stringPool;
     private boolean heapDump;
     private boolean obfuscated;
+    private boolean threads;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
     private ReflectionDependencyListener reflection;
     private ProxyIntrinsicContext proxyContext;
@@ -261,6 +265,14 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     }
 
     /**
+     * Real OS threads: per-thread shadow stacks and allocation buffers, a collector that stops every thread.
+     * Off by default; with it off the generated code is exactly what it was before.
+     */
+    public void setThreads(boolean threads) {
+        this.threads = threads;
+    }
+
+    /**
      * Enables checks that are not necessary for keeping heap consistent, like division by zero checks.
      * Null and array bound checks are always performed, since without them generated code can damage heap.
      */
@@ -281,13 +293,20 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         transformers.add(new CFileSystemTransformer());
         transformers.add(new SynchronizedMethodTransformer());
         transformers.add(new ClassLoaderCResourceTransformation());
+        if (threads) {
+            transformers.add(new ThreadsTransformer());
+        }
         return transformers;
     }
 
     @Override
     public List<DependencyListener> getDependencyListeners() {
-        return Arrays.asList(new CDependencyListener(), exportDependencyListener, new InteropDependencyListener(),
-                new WeakReferenceDependencyListener());
+        var listeners = new ArrayList<DependencyListener>(Arrays.asList(new CDependencyListener(),
+                exportDependencyListener, new InteropDependencyListener(), new WeakReferenceDependencyListener()));
+        if (threads) {
+            listeners.add(new ThreadsDependencyListener());
+        }
+        return listeners;
     }
 
     @Override
@@ -345,6 +364,10 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "tryShrink", void.class)).use();
         dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "collectGarbage", void.class)).use();
         dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "collectGarbageFull", void.class)).use();
+        if (threads) {
+            dependencyAnalyzer.linkMethod(new MethodReference("java.lang.Thread", ThreadsTransformer.THREAD_ENTRY))
+                    .use();
+        }
 
         dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwException",
                 Throwable.class, void.class)).use();
@@ -456,6 +479,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         intrinsics.add(new ShadowStackIntrinsic());
         intrinsics.add(new AddressIntrinsic());
         intrinsics.add(new StructureIntrinsic(characteristics));
+        if (threads) {
+            intrinsics.add(new ThreadsIntrinsic());
+        }
         intrinsics.add(new GCIntrinsic());
         intrinsics.add(new MemoryTraceIntrinsic());
         intrinsics.add(new MutatorIntrinsic());
@@ -520,6 +546,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
                 controller.getDiagnostics(), classes, controller.getUnprocessedClassSource(), hierarchy, intrinsics,
                 generators, asyncMethods::contains, buildTarget, controller.getClassInitializerInfo(), incremental,
                 vmAssertions, vmAssertions || heapDump, obfuscated, types, typeLiterals, metadataRequirements);
+        context.setThreads(threads);
         for (var clsName : classes.getClassNames()) {
             types.add(ValueType.object(clsName));
         }
@@ -542,6 +569,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         }
         if (gcStats) {
             configHeaderWriter.println("#define TEAVM_GC_STATS 1");
+        }
+        if (threads) {
+            configHeaderWriter.println("#define TEAVM_THREADS 1");
         }
 
         var methodConvertersGenerator = new MethodConvertersGenerator(context.isIncremental(), fileNames);
@@ -568,6 +598,10 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         OutputFileUtil.write(specialWriter, "special.c", buildTarget);
         for (String runtimeFile : RUNTIME_FILES) {
             copyResource(runtimeFile, buildTarget);
+        }
+        if (threads) {
+            copyResource("threads.c", buildTarget);
+            copyResource("threads.h", buildTarget);
         }
         generateCoreGen(buildTarget, context);
         generateCoreDefs(buildTarget, context);
@@ -1191,6 +1225,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         files.add("stringhash.c");
         files.add("strings.c");
         files.add("time.c");
+        if (threads) {
+            files.add("threads.c");
+        }
         files.add("virtcall.c");
         files.add("arrayclass.c");
         files.add("reflection.c");
@@ -1287,6 +1324,10 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
             writer.println(context.getNames().forClassInitializer("java.lang.String") + "();");
         }
         generateFiberStart(classContext, writer);
+        if (threads) {
+            includes.includePath("threads.h");
+            writer.println("teavm_threads_awaitNonDaemon();");
+        }
 
         writer.println("return 0;");
 

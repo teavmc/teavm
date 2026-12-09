@@ -37,6 +37,7 @@ import org.teavm.runtime.EventQueue;
 import org.teavm.runtime.RuntimeArray;
 import org.teavm.runtime.RuntimeClass;
 import org.teavm.runtime.RuntimeObject;
+import org.teavm.runtime.Threads;
 import org.teavm.runtime.reflect.ClassInfo;
 
 @Superclass("")
@@ -50,6 +51,10 @@ public class TObject {
         TThread owner;
         int count;
         int id;
+        TThread entryHead;
+        TThread entryTail;
+        TThread waitHead;
+        TThread waitTail;
 
         Monitor() {
             this.owner = TThread.currentThread();
@@ -559,5 +564,212 @@ public class TObject {
 
     @Override
     protected void finalize() throws TThrowable {
+    }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects monitorEnterSync,
+    // monitorExitSync, wait, notify, notifyAll and identity to the methods below. All monitor state is guarded by
+    // the runtime's sync lock; a thread that must wait parks on its own condition. Monitors are never deleted,
+    // so an object's header changes only from "nothing" to an identity hash or a monitor, under that lock.
+
+    static void monitorEnterSyncThreaded(TObject o) {
+        var me = TThread.currentThread();
+        Threads.lockSync();
+        var monitor = o.monitor;
+        if (monitor == null) {
+            monitor = createMonitorThreaded(o);
+        }
+        if (monitor.owner == me) {
+            monitor.count++;
+        } else {
+            acquireThreaded(monitor, me, 1);
+        }
+        Threads.unlockSync();
+    }
+
+    static void monitorExitSyncThreaded(TObject o) {
+        var me = TThread.currentThread();
+        Threads.lockSync();
+        var monitor = o.monitor;
+        if (monitor == null || monitor.owner != me) {
+            Threads.unlockSync();
+            throw new TIllegalMonitorStateException();
+        }
+        if (--monitor.count == 0) {
+            monitor.owner = null;
+            wakeEntryThreaded(monitor);
+        }
+        Threads.unlockSync();
+    }
+
+    private static Monitor createMonitorThreaded(TObject o) {
+        var monitor = new Monitor();
+        monitor.owner = null;
+        monitor.id = readIdentitySlot(o);
+        o.monitor = monitor;
+        return monitor;
+    }
+
+    private static void acquireThreaded(Monitor monitor, TThread me, int count) {
+        while (monitor.owner != null) {
+            me.nextWaiter = null;
+            if (monitor.entryTail == null) {
+                monitor.entryHead = me;
+            } else {
+                monitor.entryTail.nextWaiter = me;
+            }
+            monitor.entryTail = me;
+            me.queued = true;
+            while (me.queued) {
+                Threads.waitSync(0);
+            }
+        }
+        monitor.owner = me;
+        monitor.count = count;
+    }
+
+    private static void wakeEntryThreaded(Monitor monitor) {
+        var next = monitor.entryHead;
+        if (next != null) {
+            monitor.entryHead = next.nextWaiter;
+            if (monitor.entryHead == null) {
+                monitor.entryTail = null;
+            }
+            next.nextWaiter = null;
+            next.queued = false;
+            Threads.signal(next.nativeRecord);
+        }
+    }
+
+    final void waitThreaded(long timeout, int nanos) throws TInterruptedException {
+        var me = TThread.currentThread();
+        Threads.lockSync();
+        var monitor = this.monitor;
+        if (monitor == null || monitor.owner != me) {
+            Threads.unlockSync();
+            throw new TIllegalMonitorStateException();
+        }
+        if (me.clearInterruptedThreaded()) {
+            Threads.unlockSync();
+            throw new TInterruptedException();
+        }
+        int count = monitor.count;
+        monitor.owner = null;
+        monitor.count = 0;
+        wakeEntryThreaded(monitor);
+
+        me.nextWaiter = null;
+        if (monitor.waitTail == null) {
+            monitor.waitHead = me;
+        } else {
+            monitor.waitTail.nextWaiter = me;
+        }
+        monitor.waitTail = me;
+        me.queued = true;
+        long deadline = timeout > 0 || nanos > 0 ? System.currentTimeMillis() + timeout + (nanos > 0 ? 1 : 0) : 0;
+        while (me.queued && !me.isInterrupted()) {
+            if (deadline == 0) {
+                Threads.waitSync(0);
+            } else {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    break;
+                }
+                Threads.waitSync(remaining);
+            }
+        }
+        if (me.queued) {
+            removeWaiterThreaded(monitor, me);
+        }
+        acquireThreaded(monitor, me, count);
+        boolean interrupted = me.clearInterruptedThreaded();
+        Threads.unlockSync();
+        if (interrupted) {
+            throw new TInterruptedException();
+        }
+    }
+
+    private static void removeWaiterThreaded(Monitor monitor, TThread thread) {
+        TThread previous = null;
+        for (var current = monitor.waitHead; current != null; current = current.nextWaiter) {
+            if (current == thread) {
+                if (previous == null) {
+                    monitor.waitHead = current.nextWaiter;
+                } else {
+                    previous.nextWaiter = current.nextWaiter;
+                }
+                if (monitor.waitTail == current) {
+                    monitor.waitTail = previous;
+                }
+                break;
+            }
+            previous = current;
+        }
+        thread.nextWaiter = null;
+        thread.queued = false;
+    }
+
+    public final void notifyThreaded() {
+        notifyThreaded(false);
+    }
+
+    public final void notifyAllThreaded() {
+        notifyThreaded(true);
+    }
+
+    private void notifyThreaded(boolean all) {
+        var me = TThread.currentThread();
+        Threads.lockSync();
+        var monitor = this.monitor;
+        if (monitor == null || monitor.owner != me) {
+            Threads.unlockSync();
+            throw new TIllegalMonitorStateException();
+        }
+        do {
+            var waiter = monitor.waitHead;
+            if (waiter == null) {
+                break;
+            }
+            monitor.waitHead = waiter.nextWaiter;
+            if (monitor.waitHead == null) {
+                monitor.waitTail = null;
+            }
+            waiter.nextWaiter = null;
+            waiter.queued = false;
+            Threads.signal(waiter.nativeRecord);
+        } while (all);
+        Threads.unlockSync();
+    }
+
+    final int identityThreaded() {
+        int slot = readIdentitySlot(this);
+        if (slot != 0 && (slot & 0x80000000) == 0) {
+            return slot;
+        }
+        Threads.lockSync();
+        int result;
+        var monitor = this.monitor;
+        if (monitor == null) {
+            result = readIdentitySlot(this);
+            if (result == 0) {
+                result = Threads.nextIdentity();
+                setHashCodeLowLevel(this, result);
+            }
+        } else {
+            if (monitor.id == 0) {
+                monitor.id = Threads.nextIdentity();
+            }
+            result = monitor.id;
+        }
+        Threads.unlockSync();
+        return result;
+    }
+
+    @DelegateTo("readIdentitySlotLowLevel")
+    @Unmanaged
+    private static native int readIdentitySlot(TObject obj);
+
+    @Unmanaged
+    private static int readIdentitySlotLowLevel(RuntimeObject obj) {
+        return Threads.loadInt(obj.toAddress().add(4));
     }
 }

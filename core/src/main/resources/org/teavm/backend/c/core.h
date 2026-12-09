@@ -126,9 +126,15 @@ static inline int32_t teavm_isSupertypeOf(TeaVM_Class* superclass, TeaVM_Class* 
 }
 
 static inline void teavm_initializeClass(TeaVM_Class* cls, void (*initializer)()) {
-    if ((cls->flags & 1) == 0) {
-        initializer();
-    }
+    #if TEAVM_THREADS
+        if ((__atomic_load_n(&cls->flags, __ATOMIC_ACQUIRE) & 1) == 0) {
+            initializer();
+        }
+    #else
+        if ((cls->flags & 1) == 0) {
+            initializer();
+        }
+    #endif
 }
 
 #if TEAVM_CLASS_INIT_USED

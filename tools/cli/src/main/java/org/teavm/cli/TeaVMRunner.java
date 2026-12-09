@@ -79,6 +79,10 @@ public final class TeaVMRunner {
                 .longOpt("minify")
                 .build());
         options.addOption(Option.builder()
+                .longOpt("threads")
+                .desc("C target: run java.lang.Thread on real OS threads")
+                .build());
+        options.addOption(Option.builder()
                 .longOpt("strict")
                 .desc("causes TeaVM to produce code that is as close to Java semantics as possible "
                         + "(in cost of performance)")
@@ -236,6 +240,7 @@ public final class TeaVMRunner {
     private void parseGenerationOptions() {
         tool.setObfuscated(commandLine.hasOption("m"));
         tool.setStrict(commandLine.hasOption("strict"));
+        tool.setThreadsEnabled(commandLine.hasOption("threads"));
         parseJsModuleOption();
 
         if (commandLine.hasOption("max-toplevel-names")) {

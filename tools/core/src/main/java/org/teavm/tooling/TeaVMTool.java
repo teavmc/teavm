@@ -122,6 +122,7 @@ public class TeaVMTool {
     private boolean sharedBuffer;
     private ReferenceCache referenceCache;
     private boolean heapDump;
+    private boolean threadsEnabled;
     private boolean shortFileNames;
     private boolean assertionsRemoved;
     private boolean asyncEnabled;
@@ -310,6 +311,10 @@ public class TeaVMTool {
         this.heapDump = heapDump;
     }
 
+    public void setThreadsEnabled(boolean threadsEnabled) {
+        this.threadsEnabled = threadsEnabled;
+    }
+
     public void setShortFileNames(boolean shortFileNames) {
         this.shortFileNames = shortFileNames;
     }
@@ -407,6 +412,7 @@ public class TeaVMTool {
         cTarget.setMaxHeapSize(maxHeapSize);
         cTarget.setLineNumbersGenerated(debugInformationGenerated);
         cTarget.setHeapDump(heapDump);
+        cTarget.setThreads(threadsEnabled);
         cTarget.setObfuscated(obfuscated);
         cTarget.setStrict(strict);
         cTarget.setFileNames(shortFileNames

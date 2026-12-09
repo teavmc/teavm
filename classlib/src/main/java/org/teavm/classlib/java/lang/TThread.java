@@ -21,6 +21,7 @@ import org.teavm.interop.AsyncCallback;
 import org.teavm.platform.Platform;
 import org.teavm.runtime.EventQueue;
 import org.teavm.runtime.Fiber;
+import org.teavm.runtime.Threads;
 
 public class TThread extends TObject implements TRunnable {
     private static TThread mainThread = new TThread("main");
@@ -283,5 +284,138 @@ public class TThread extends TObject implements TRunnable {
     
     public interface UncaughtExceptionHandler {
         void uncaughtException(TThread t, Throwable e);
+    }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects the methods above
+    // to the ones below. Without threads nothing reaches them or the fields they use.
+
+    long nativeRecord;
+    TThread nextWaiter;
+    boolean queued;
+    private boolean started;
+
+    void initThreaded(TRunnable target, String name) {
+        this.name = name;
+        this.target = target;
+        id = Threads.nextThreadId();
+    }
+
+    public void startThreaded() {
+        Threads.lockSync();
+        if (started) {
+            Threads.unlockSync();
+            throw new TIllegalStateException("Thread already started");
+        }
+        started = true;
+        alive = true;
+        Threads.unlockSync();
+        if (Threads.start(this, daemon) == 0) {
+            alive = false;
+            throw new TOutOfMemoryError("unable to create native thread");
+        }
+    }
+
+    static void threadEntryThreaded(TThread thread) {
+        Threads.lockSync();
+        thread.nativeRecord = Threads.current();
+        Threads.unlockSync();
+        try {
+            thread.run();
+        } catch (Throwable e) {
+            try {
+                thread.getUncaughtExceptionHandler().uncaughtException(thread, e);
+            } catch (Throwable ignored) {
+                // nothing is left to report it to
+            }
+        }
+        synchronized (thread) {
+            Threads.lockSync();
+            thread.nativeRecord = 0;
+            thread.alive = false;
+            Threads.unlockSync();
+            thread.notifyAll();
+        }
+    }
+
+    public static TThread currentThreadThreaded() {
+        var thread = (TThread) Threads.currentJavaThread();
+        if (thread == null) {
+            thread = mainThread;
+            if (thread.nativeRecord == 0) {
+                thread.nativeRecord = Threads.current();
+                thread.alive = true;
+                thread.started = true;
+            }
+        }
+        return thread;
+    }
+
+    public final void joinThreaded(long millis, int nanos) throws InterruptedException {
+        if (currentThreadThreaded() == this) {
+            return;
+        }
+        synchronized (this) {
+            if (millis == 0 && nanos == 0) {
+                while (alive) {
+                    wait();
+                }
+            } else {
+                long deadline = System.currentTimeMillis() + millis + (nanos > 0 ? 1 : 0);
+                while (alive) {
+                    long remaining = deadline - System.currentTimeMillis();
+                    if (remaining <= 0) {
+                        break;
+                    }
+                    wait(remaining);
+                }
+            }
+        }
+    }
+
+    public static void sleepThreaded(long millis) throws TInterruptedException {
+        var current = currentThreadThreaded();
+        long deadline = System.currentTimeMillis() + millis;
+        Threads.lockSync();
+        while (true) {
+            if (current.interruptedFlag) {
+                current.interruptedFlag = false;
+                Threads.unlockSync();
+                throw new TInterruptedException();
+            }
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) {
+                break;
+            }
+            Threads.waitSync(remaining);
+        }
+        Threads.unlockSync();
+    }
+
+    public static void yieldThreaded() {
+        Threads.yieldThread();
+    }
+
+    public void interruptThreaded() {
+        Threads.lockSync();
+        interruptedFlag = true;
+        if (nativeRecord != 0) {
+            Threads.signal(nativeRecord);
+        }
+        Threads.unlockSync();
+    }
+
+    boolean clearInterruptedThreaded() {
+        boolean result = interruptedFlag;
+        interruptedFlag = false;
+        return result;
+    }
+
+    public static boolean interruptedThreaded() {
+        var thread = currentThreadThreaded();
+        Threads.lockSync();
+        boolean result = thread.interruptedFlag;
+        thread.interruptedFlag = false;
+        Threads.unlockSync();
+        return result;
     }
 }

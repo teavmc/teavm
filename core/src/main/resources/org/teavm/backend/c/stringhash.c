@@ -79,7 +79,22 @@ TeaVM_String* teavm_registerString(TeaVM_String* str) {
     return teavm_internString(str);
 }
 
+#if TEAVM_THREADS
+#include "threads.h"
+
+static TeaVM_String* teavm_internStringUnlocked(TeaVM_String* str);
+
 TeaVM_String* teavm_internString(TeaVM_String* str) {
+    teavm_threads_lockRuntime();
+    TeaVM_String* result = teavm_internStringUnlocked(str);
+    teavm_threads_unlockRuntime();
+    return result;
+}
+
+static TeaVM_String* teavm_internStringUnlocked(TeaVM_String* str) {
+#else
+TeaVM_String* teavm_internString(TeaVM_String* str) {
+#endif
     if (teavm_stringHashtable == NULL) {
         teavm_stringHashtableSize = 256;
         teavm_updateStringHashtableThreshold();

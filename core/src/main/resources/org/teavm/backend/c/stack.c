@@ -1,3 +1,7 @@
 #include "stack.h"
 
-TeaVM_StackFrame* teavm_stackTop = NULL;
+#if TEAVM_THREADS
+    _Thread_local TeaVM_StackFrame* teavm_stackTop = NULL;
+#else
+    TeaVM_StackFrame* teavm_stackTop = NULL;
+#endif

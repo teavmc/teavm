@@ -57,6 +57,7 @@ public class GenerationContext {
     private boolean vmAssertions;
     private boolean heapDump;
     private boolean obfuscated;
+    private boolean threads;
     private Set<ValueType> types;
     private Set<ValueType> typeLiterals;
     private ClassMetadataRequirements metadataRequirements;
@@ -181,6 +182,14 @@ public class GenerationContext {
 
     public boolean isObfuscated() {
         return obfuscated;
+    }
+
+    public boolean isThreads() {
+        return threads;
+    }
+
+    public void setThreads(boolean threads) {
+        this.threads = threads;
     }
 
     public void addTypeLiteral(ValueType type) {

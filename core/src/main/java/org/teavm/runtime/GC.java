@@ -1603,6 +1603,177 @@ public final class GC {
         return address.toInt();
     }
 
+    // Threads mode (C target built with threads enabled): ThreadsTransformer redirects alloc, collectGarbageImpl,
+    // collectGarbage, collectGarbageFull, markFromStack and markStackRoots to the methods below. Without threads
+    // nothing reaches them, so they are not generated.
+
+    private static final int TLAB_SIZE = 32 * 1024;
+    private static final int LARGE_OBJECT_SIZE = 8 * 1024;
+
+    static RuntimeObject allocThreaded(int size) {
+        Address top = Threads.tlabTop();
+        Address next = top.add(size);
+        if (!next.add(Structure.sizeOf(FreeChunk.class)).isLessThan(Threads.tlabLimit())) {
+            return allocThreadedSlow(size);
+        }
+        Threads.setTlabTop(next);
+        return top.toStructure();
+    }
+
+    private static RuntimeObject allocThreadedSlow(int size) {
+        Threads.lockHeap();
+        retireTlab(Threads.tlabTop(), Threads.tlabLimit());
+        Threads.setTlab(null, null);
+        RuntimeObject result;
+        if (size >= LARGE_OBJECT_SIZE) {
+            result = allocShared(size);
+        } else {
+            Address next = currentChunk.toAddress().add(size);
+            if (!next.add(Structure.sizeOf(FreeChunk.class)).isLessThan(currentChunkLimit)) {
+                getNextChunk(size);
+            }
+            Address start = currentChunk.toAddress();
+            long available = currentChunkLimit.toLong() - start.toLong();
+            int take = available <= TLAB_SIZE + 64 ? (int) available : TLAB_SIZE;
+            currentChunk = start.add(take).toStructure();
+            freeMemory -= take;
+            Threads.setTlab(start.add(size), start.add(take));
+            result = start.toStructure();
+        }
+        Threads.unlockHeap();
+        return result;
+    }
+
+    private static RuntimeObject allocShared(int size) {
+        FreeChunk current = currentChunk;
+        Address next = current.toAddress().add(size);
+        if (!next.add(Structure.sizeOf(FreeChunk.class)).isLessThan(currentChunkLimit)) {
+            getNextChunk(size);
+            current = currentChunk;
+            next = current.toAddress().add(size);
+        }
+        currentChunk = next.toStructure();
+        freeMemory -= size;
+        return current.toAddress().toStructure();
+    }
+
+    private static void retireTlab(Address top, Address limit) {
+        if (top != null && top.isLessThan(limit)) {
+            FreeChunk rest = top.toStructure();
+            rest.classReference = 0;
+            rest.size = (int) (limit.toLong() - top.toLong());
+        }
+    }
+
+    // A TLAB may take the shared chunk to its very end; then there is nothing to turn into a free chunk.
+    public static void fixHeapThreaded() {
+        if (freeChunks > 0 && currentChunk.toAddress().isLessThan(currentChunkLimit)) {
+            currentChunk.classReference = 0;
+            currentChunk.size = (int) (currentChunkLimit.toLong() - currentChunk.toAddress().toLong());
+        }
+    }
+
+    private static void retireAllTlabs() {
+        for (Address thread = Threads.first(); thread != null; thread = Threads.next(thread)) {
+            retireTlab(Threads.tlabTopOf(thread), Threads.tlabLimitOf(thread));
+            Threads.resetTlabOf(thread);
+        }
+    }
+
+    public static void collectGarbageThreaded() {
+        Threads.lockHeap();
+        fixHeap();
+        collectGarbageImpl(0);
+        Threads.unlockHeap();
+    }
+
+    public static void collectGarbageFullThreaded() {
+        Threads.lockHeap();
+        fixHeap();
+        collectGarbageFullImpl(0);
+        Threads.unlockHeap();
+    }
+
+    private static void collectGarbageImplThreaded(int size) {
+        Threads.stopTheWorld();
+        retireAllTlabs();
+
+        doCollectGarbage();
+
+        long minRequestedSize = 0;
+        if (!hasAvailableChunk(size)) {
+            minRequestedSize = computeMinRequestedSize(size);
+        }
+
+        if (!isFullGC) {
+            var youngGCLimit = canShrinkHeap() ? 2 : 8;
+            if (++youngGCCount >= youngGCLimit && isAboutToExpand(minRequestedSize)) {
+                triggerFullGC();
+                doCollectGarbage();
+                youngGCCount = 0;
+            }
+        } else {
+            youngGCCount = 0;
+        }
+        isFullGC = false;
+
+        resizeHeapIfNecessary(minRequestedSize);
+        currentChunk = currentChunkPointer.value;
+        currentChunkLimit = currentChunk.toAddress().add(currentChunk.size);
+
+        Address.fill(cardTable(), CARD_VALID, getRegionCount());
+        Threads.resumeTheWorld();
+    }
+
+    private static void markFromStackThreaded() {
+        for (Address thread = Threads.first(); thread != null; thread = Threads.next(thread)) {
+            for (Address stackRoots = Threads.stackTopOf(thread); stackRoots != null;
+                    stackRoots = ShadowStack.getNextStackFrame(stackRoots)) {
+                int count = ShadowStack.getStackRootCount(stackRoots);
+                Address stackRootsPtr = ShadowStack.getStackRootPointer(stackRoots);
+                while (count-- > 0) {
+                    RuntimeObject obj = stackRootsPtr.getAddress().toStructure();
+                    mark(obj);
+                    stackRootsPtr = stackRootsPtr.add(Address.sizeOf());
+                }
+            }
+            Address roots = Threads.rootsOf(thread);
+            for (int i = 0; i < Threads.ROOT_COUNT; ++i) {
+                RuntimeObject obj = roots.getAddress().toStructure();
+                mark(obj);
+                roots = roots.add(Address.sizeOf());
+            }
+        }
+    }
+
+    private static void markStackRootsThreaded() {
+        Address relocationThreshold = currentChunkPointer.value.toAddress();
+        for (Address thread = Threads.first(); thread != null; thread = Threads.next(thread)) {
+            for (Address stackRoots = Threads.stackTopOf(thread); stackRoots != null;
+                    stackRoots = ShadowStack.getNextStackFrame(stackRoots)) {
+                int count = ShadowStack.getStackRootCount(stackRoots);
+                Address stackRootsPtr = ShadowStack.getStackRootPointer(stackRoots);
+                while (count-- > 0) {
+                    pinThreaded(stackRootsPtr.getAddress().toStructure(), relocationThreshold);
+                    stackRootsPtr = stackRootsPtr.add(Address.sizeOf());
+                }
+            }
+            Address roots = Threads.rootsOf(thread);
+            for (int i = 0; i < Threads.ROOT_COUNT; ++i) {
+                pinThreaded(roots.getAddress().toStructure(), relocationThreshold);
+                roots = roots.add(Address.sizeOf());
+            }
+        }
+    }
+
+    private static void pinThreaded(RuntimeObject obj, Address relocationThreshold) {
+        if (!obj.toAddress().isLessThan(relocationThreshold)) {
+            if (isFullGC || (obj.classReference & RuntimeObject.GC_OLD_GENERATION) == 0) {
+                obj.classReference |= RuntimeObject.GC_MARKED;
+            }
+        }
+    }
+
     private static boolean isMarked(RuntimeObject object) {
         return (object.classReference & RuntimeObject.GC_MARKED) != 0
                 || (!isFullGC && (object.classReference & RuntimeObject.GC_OLD_GENERATION) != 0);

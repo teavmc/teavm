@@ -84,6 +84,10 @@
     #define TEAVM_GC_STATS 0
 #endif
 
+#ifndef TEAVM_THREADS
+    #define TEAVM_THREADS 0
+#endif
+
 #ifndef TEAVM_OBFUSCATED
     #define TEAVM_OBFUSCATED 0
 #endif
