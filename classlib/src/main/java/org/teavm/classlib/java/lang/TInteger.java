@@ -450,4 +450,17 @@ public class TInteger extends TNumber implements TComparable<TInteger> {
     public static int sum(int a, int b) {
         return a + b;
     }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects ensureIntegerCache here.
+    // The cache is filled before it is published, with one atomic store, so another thread never sees an empty slot.
+    private static void ensureIntegerCacheThreaded() {
+        var address = org.teavm.runtime.Threads.staticFieldAddress("java.lang.Integer", "integerCache");
+        if (org.teavm.runtime.Threads.loadReference(address) == null) {
+            var cache = new TInteger[256];
+            for (int j = 0; j < cache.length; ++j) {
+                cache[j] = new TInteger(j - 128);
+            }
+            org.teavm.runtime.Threads.storeReference(address, cache);
+        }
+    }
 }

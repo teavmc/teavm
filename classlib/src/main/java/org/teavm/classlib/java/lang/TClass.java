@@ -790,4 +790,20 @@ public final class TClass<T> extends TObject implements TGenericDeclaration, TTy
         }
         return classesCache.clone();
     }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects fillNameMap here. The map
+    // is filled before it is published, with one atomic store, so Class.forName never sees a half-filled map.
+    private static void fillNameMapThreaded() {
+        var map = new HashMap<String, TClass<?>>();
+        ClassInfo.rewind();
+        while (ClassInfo.hasNext()) {
+            var cls = ClassInfo.next();
+            var name = cls.name();
+            if (name != null) {
+                map.put(name.getStringObject(), (TClass<?>) (Object) cls.classObject());
+            }
+        }
+        org.teavm.runtime.Threads.storeReference(
+                org.teavm.runtime.Threads.staticFieldAddress("java.lang.Class", "nameMap"), map);
+    }
 }

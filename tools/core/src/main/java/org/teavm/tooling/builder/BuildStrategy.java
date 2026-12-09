@@ -103,5 +103,9 @@ public interface BuildStrategy {
 
     void setAsyncEnabled(boolean asyncEnabled);
 
+    /** C target only: run java.lang.Thread on real OS threads. */
+    default void setThreadsEnabled(boolean threadsEnabled) {
+    }
+
     BuildResult build() throws BuildException;
 }

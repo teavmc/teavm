@@ -75,6 +75,8 @@ public final class ThreadsTest {
                 return SleepTest.run(threads, rounds);
             case "spin":
                 return SpinTest.run(threads, rounds);
+            case "shared":
+                return SharedTest.run(threads, rounds);
             case "single":
                 return SingleThreadTest.run(threads, rounds);
             default:

@@ -292,11 +292,11 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         transformers.add(new CDependencyListener());
         transformers.add(new WeakReferenceTransformation());
         transformers.add(new CFileSystemTransformer());
-        transformers.add(new SynchronizedMethodTransformer());
-        transformers.add(new ClassLoaderCResourceTransformation());
         if (threads) {
             transformers.add(new ThreadsTransformer());
         }
+        transformers.add(new SynchronizedMethodTransformer());
+        transformers.add(new ClassLoaderCResourceTransformation());
         return transformers;
     }
 

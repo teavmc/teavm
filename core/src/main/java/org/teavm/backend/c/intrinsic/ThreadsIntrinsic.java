@@ -24,11 +24,20 @@ import org.teavm.runtime.Threads;
 public class ThreadsIntrinsic implements Intrinsic {
     @Override
     public boolean canHandle(MethodReference method) {
-        return method.getClassName().equals(Threads.class.getName()) && method.getName().equals("fieldAddress");
+        return method.getClassName().equals(Threads.class.getName())
+                && (method.getName().equals("fieldAddress") || method.getName().equals("staticFieldAddress"));
     }
 
     @Override
     public void apply(IntrinsicContext context, InvocationExpr invocation) {
+        if (invocation.getMethod().getName().equals("staticFieldAddress")) {
+            var className = (String) ((ConstantExpr) invocation.getArguments().get(0)).getValue();
+            var fieldName = (String) ((ConstantExpr) invocation.getArguments().get(1)).getValue();
+            context.includes().includeClass(className);
+            context.writer().print("((void*) &").print(context.names().forStaticField(
+                    new FieldReference(className, fieldName))).print(")");
+            return;
+        }
         var className = (String) ((ConstantExpr) invocation.getArguments().get(1)).getValue();
         var fieldName = (String) ((ConstantExpr) invocation.getArguments().get(2)).getValue();
         var field = new FieldReference(className, fieldName);

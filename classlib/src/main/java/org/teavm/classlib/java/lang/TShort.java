@@ -149,4 +149,17 @@ public class TShort extends TNumber implements TComparable<TShort> {
     public static short reverseBytes(short i) {
         return (short) ((i << 8) | ((i & 0xFF00) >> 8));
     }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects ensureShortCache here.
+    // The cache is filled before it is published, with one atomic store, so another thread never sees an empty slot.
+    private static void ensureShortCacheThreaded() {
+        var address = org.teavm.runtime.Threads.staticFieldAddress("java.lang.Short", "shortCache");
+        if (org.teavm.runtime.Threads.loadReference(address) == null) {
+            var cache = new TShort[256];
+            for (int j = 0; j < cache.length; ++j) {
+                cache[j] = new TShort((short) (j - 128));
+            }
+            org.teavm.runtime.Threads.storeReference(address, cache);
+        }
+    }
 }

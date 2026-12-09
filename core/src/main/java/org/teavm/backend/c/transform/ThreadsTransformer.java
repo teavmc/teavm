@@ -55,7 +55,13 @@ public class ThreadsTransformer implements ClassHolderTransformer {
     private static final String THREAD = "java.lang.Thread";
     private static final Set<String> CLASSES = Set.of(GC.class.getName(), THREAD, "java.lang.Object",
             "java.util.concurrent.atomic.AtomicInteger", "java.util.concurrent.atomic.AtomicLong",
-            "java.util.concurrent.atomic.AtomicBoolean", "java.util.concurrent.atomic.AtomicReference");
+            "java.util.concurrent.atomic.AtomicBoolean", "java.util.concurrent.atomic.AtomicReference",
+            "java.lang.Integer", "java.lang.Short", "java.lang.Class");
+    // The classlib versions of these are single-threaded; with real threads every instance method takes the
+    // object's monitor, as the JDK's PrintStream and StringBuffer do (coarser than the JDK for the two collections).
+    private static final Set<String> SYNCHRONIZED = Set.of("java.io.PrintStream", "java.lang.StringBuffer",
+            "java.lang.ThreadLocal", "java.util.concurrent.ConcurrentHashMap",
+            "java.util.concurrent.CopyOnWriteArrayList");
     private static final FieldReference THROWN_EXCEPTION = new FieldReference(
             ExceptionHandling.class.getName(), "thrownException");
     private static final MethodReference GET_EXCEPTION = new MethodReference(Threads.class, "getException",
@@ -70,6 +76,15 @@ public class ThreadsTransformer implements ClassHolderTransformer {
         if (cls.getName().equals(ExceptionHandling.class.getName())) {
             for (var method : cls.getMethods()) {
                 moveExceptionToThread(method.getProgram());
+            }
+            return;
+        }
+        if (SYNCHRONIZED.contains(cls.getName())) {
+            for (var method : cls.getMethods()) {
+                if (!method.hasModifier(ElementModifier.STATIC) && !method.hasModifier(ElementModifier.ABSTRACT)
+                        && !method.hasModifier(ElementModifier.NATIVE) && !method.getName().equals("<init>")) {
+                    method.getModifiers().add(ElementModifier.SYNCHRONIZED);
+                }
             }
             return;
         }

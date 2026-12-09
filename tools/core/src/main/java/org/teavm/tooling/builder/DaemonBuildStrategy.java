@@ -302,6 +302,13 @@ public class DaemonBuildStrategy implements BuildStrategy {
     }
 
     @Override
+    public void setThreadsEnabled(boolean threadsEnabled) {
+        if (threadsEnabled) {
+            args.add("--threads-enabled");
+        }
+    }
+
+    @Override
     public BuildResult build() throws BuildException {
         var command = new ArrayList<String>();
         command.add(javaCommand);

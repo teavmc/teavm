@@ -198,6 +198,10 @@ public class TeaVMCompileMojo extends AbstractMojo {
     @Parameter(property = "teavm.asyncEnabled", defaultValue = "false")
     private boolean asyncEnabled;
 
+    /** C target only: run java.lang.Thread on real OS threads (stop-the-world GC over every thread). */
+    @Parameter(property = "teavm.threadsEnabled", defaultValue = "false")
+    private boolean threadsEnabled;
+
     private void setupBuilder(BuildStrategy builder) throws MojoExecutionException {
         builder.setLog(new MavenTeaVMToolLog(getLog()));
         try {
@@ -231,6 +235,7 @@ public class TeaVMCompileMojo extends AbstractMojo {
             builder.setShortFileNames(shortFileNames);
             builder.setAssertionsRemoved(assertionsRemoved);
             builder.setAsyncEnabled(asyncEnabled);
+            builder.setThreadsEnabled(threadsEnabled);
         } catch (RuntimeException e) {
             throw new MojoExecutionException("Unexpected error occurred", e);
         }

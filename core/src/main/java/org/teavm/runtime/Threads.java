@@ -234,6 +234,9 @@ public final class Threads {
      */
     public static native Address fieldAddress(Object object, String className, String fieldName);
 
+    /** The address of a static field, as {@link #fieldAddress}; both names must be string literals. */
+    public static native Address staticFieldAddress(String className, String fieldName);
+
     @Import(name = "teavm_threads_lockSync")
     @RuntimeInclude("threads.h")
     public static native void lockSync();

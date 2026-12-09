@@ -318,6 +318,7 @@ public class TThread extends TObject implements TRunnable {
         Threads.lockSync();
         thread.nativeRecord = Threads.current();
         Threads.unlockSync();
+        thread.key = new Object();
         try {
             thread.run();
         } catch (Throwable e) {
