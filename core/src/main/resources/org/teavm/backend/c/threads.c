@@ -125,7 +125,33 @@ static void teavm_threads_attach(TeaVM_Thread* thread) {
     __atomic_store_n(&thread->stackTop, &teavm_stackTop, __ATOMIC_SEQ_CST);
 }
 
+#if TEAVM_WINDOWS && defined(TEAVM_THREADS_DEBUG)
+    #include <stdio.h>
+    // Diagnostics for crashes found by the stress tests: prints the faulting address and the stack as offsets from
+    // the image base, for llvm-symbolizer. Compiled in only with -DTEAVM_THREADS_DEBUG.
+    static LONG WINAPI teavm_threads_crashReport(EXCEPTION_POINTERS* info) {
+        if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        char* base = (char*) GetModuleHandleA(NULL);
+        fprintf(stderr, "crash at +%llx reading %llx, thread record %p, gc requested %d\n",
+                (unsigned long long) ((char*) info->ExceptionRecord->ExceptionAddress - base),
+                (unsigned long long) info->ExceptionRecord->ExceptionInformation[1],
+                (void*) teavm_currentThread, (int) teavm_gcRequested);
+        void* frames[48];
+        USHORT count = CaptureStackBackTrace(0, 48, frames, NULL);
+        for (USHORT i = 0; i < count; ++i) {
+            fprintf(stderr, "  +%llx\n", (unsigned long long) ((char*) frames[i] - base));
+        }
+        fflush(stderr);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+#endif
+
 void teavm_threads_init() {
+    #if TEAVM_WINDOWS && defined(TEAVM_THREADS_DEBUG)
+        AddVectoredExceptionHandler(1, teavm_threads_crashReport);
+    #endif
     TeaVM_Thread* thread = calloc(1, sizeof(TeaVM_Thread));
     teavm_condInit(&thread->cond);
     thread->state = TEAVM_THREAD_RUNNING;
