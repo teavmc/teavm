@@ -63,4 +63,44 @@ public class TAtomicBoolean implements Serializable {
     public String toString() {
         return Boolean.toString(value);
     }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects the methods above to the
+    // ones below, which use the C11 atomics on the field. Without threads nothing reaches them. Fully qualified
+    // names keep the lines above where they were, so a build without threads stays byte-identical.
+
+    private org.teavm.interop.Address valueAddress() {
+        return org.teavm.runtime.Threads.fieldAddress(this, "java.util.concurrent.atomic.AtomicBoolean", "value");
+    }
+
+    public final boolean getThreaded() {
+        return org.teavm.runtime.Threads.loadByte(valueAddress()) != 0;
+    }
+
+    public final boolean compareAndSetThreaded(boolean expect, boolean update) {
+        return org.teavm.runtime.Threads.casByte(valueAddress(), (byte) (expect ? 1 : 0), (byte) (update ? 1 : 0));
+    }
+
+    public boolean weakCompareAndSetThreaded(boolean expect, boolean update) {
+        return compareAndSetThreaded(expect, update);
+    }
+
+    public final void setThreaded(boolean newValue) {
+        org.teavm.runtime.Threads.storeByte(valueAddress(), (byte) (newValue ? 1 : 0));
+    }
+
+    public final void lazySetThreaded(boolean newValue) {
+        setThreaded(newValue);
+    }
+
+    public final boolean getAndSetThreaded(boolean newValue) {
+        boolean current;
+        do {
+            current = getThreaded();
+        } while (!compareAndSetThreaded(current, newValue));
+        return current;
+    }
+
+    public String toStringThreaded() {
+        return Boolean.toString(getThreaded());
+    }
 }

@@ -906,8 +906,32 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
         }
 
         pushLocation(expr.getLocation());
-        printFieldRef(expr.getQualified(), field);
+        var atomic = atomicAccess(field);
+        if (atomic == 1) {
+            writer.print("__atomic_load_n(&");
+            printFieldRef(expr.getQualified(), field);
+            writer.print(", __ATOMIC_SEQ_CST)");
+        } else if (atomic == 2) {
+            writer.print("(__atomic_thread_fence(__ATOMIC_SEQ_CST), ");
+            printFieldRef(expr.getQualified(), field);
+            writer.print(")");
+        } else {
+            printFieldRef(expr.getQualified(), field);
+        }
         popLocation(expr.getLocation());
+    }
+
+    // With real OS threads a Java volatile field is read and written sequentially consistent: 1 = C11 atomic
+    // load/store (integers, pointers), 2 = plain access with a full fence (float, double), 0 = not volatile.
+    private int atomicAccess(FieldReference field) {
+        if (!context.isThreads()) {
+            return 0;
+        }
+        var reader = context.getClassSource().resolve(field);
+        if (reader == null || !reader.hasModifier(ElementModifier.VOLATILE)) {
+            return 0;
+        }
+        return reader.getType() == ValueType.FLOAT || reader.getType() == ValueType.DOUBLE ? 2 : 1;
     }
 
     private void printFieldRef(Expr qualified, FieldReference field) {
@@ -1201,6 +1225,27 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                 }
             }
 
+            if (statement.getLeftValue() instanceof QualificationExpr) {
+                var qualification = (QualificationExpr) statement.getLeftValue();
+                var atomic = atomicAccess(qualification.getField());
+                if (atomic == 1) {
+                    writer.print("__atomic_store_n(&");
+                    printFieldRef(qualification.getQualified(), qualification.getField());
+                    writer.print(", ");
+                    statement.getRightValue().acceptVisitor(this);
+                    writer.println(", __ATOMIC_SEQ_CST);");
+                    popLocation(statement.getLocation());
+                    return;
+                } else if (atomic == 2) {
+                    printFieldRef(qualification.getQualified(), qualification.getField());
+                    writer.print(" = ");
+                    statement.getRightValue().acceptVisitor(this);
+                    writer.println(";");
+                    writer.println("__atomic_thread_fence(__ATOMIC_SEQ_CST);");
+                    popLocation(statement.getLocation());
+                    return;
+                }
+            }
             statement.getLeftValue().acceptVisitor(this);
             writer.print(" = ");
         }

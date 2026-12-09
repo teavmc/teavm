@@ -153,6 +153,26 @@ public final class Threads {
     @Unmanaged
     public static native long nextThreadId();
 
+    @Import(name = "teavm_threads_casByte")
+    @RuntimeInclude("threads.h")
+    @Unmanaged
+    public static native boolean casByte(Address address, byte expected, byte value);
+
+    @Import(name = "teavm_threads_loadByte")
+    @RuntimeInclude("threads.h")
+    @Unmanaged
+    public static native byte loadByte(Address address);
+
+    @Import(name = "teavm_threads_storeByte")
+    @RuntimeInclude("threads.h")
+    @Unmanaged
+    public static native void storeByte(Address address, byte value);
+
+    @Import(name = "teavm_threads_writeBarrier")
+    @RuntimeInclude("threads.h")
+    @Unmanaged
+    public static native void writeBarrier(Object object);
+
     @Import(name = "teavm_threads_casInt")
     @RuntimeInclude("threads.h")
     @Unmanaged
@@ -229,6 +249,10 @@ public final class Threads {
     @Import(name = "teavm_threads_yield")
     @RuntimeInclude("threads.h")
     public static native void yieldThread();
+
+    @Import(name = "teavm_threads_poll")
+    @RuntimeInclude("threads.h")
+    public static native void poll();
 
     @Import(name = "teavm_threads_safepoint")
     @RuntimeInclude("threads.h")

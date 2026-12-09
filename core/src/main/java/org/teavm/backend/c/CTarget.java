@@ -111,6 +111,7 @@ import org.teavm.backend.c.intrinsic.reflection.WildcardTypeInfoIntrinsic;
 import org.teavm.backend.c.runtime.CResources;
 import org.teavm.backend.c.transform.CFileSystemTransformer;
 import org.teavm.backend.c.transform.ClassLoaderCResourceTransformation;
+import org.teavm.backend.c.transform.SafepointInsertion;
 import org.teavm.backend.c.transform.SynchronizedMethodTransformer;
 import org.teavm.backend.c.transform.ThreadsDependencyListener;
 import org.teavm.backend.c.transform.ThreadsTransformer;
@@ -367,6 +368,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         if (threads) {
             dependencyAnalyzer.linkMethod(new MethodReference("java.lang.Thread", ThreadsTransformer.THREAD_ENTRY))
                     .use();
+            dependencyAnalyzer.linkMethod(SafepointInsertion.POLL).use();
         }
 
         dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwException",
@@ -457,6 +459,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         classInitializerEliminator.apply(program);
         new CoroutineTransformation(controller.getUnprocessedClassSource(), asyncMethods, hasThreads)
                 .apply(program, method.getReference());
+        if (threads && characteristics.isManaged(method.getReference())) {
+            new SafepointInsertion().apply(program);
+        }
         var shadowStackTransformer = !incremental
                 ? this.shadowStackTransformer
                 : new ShadowStackTransformer(characteristics);

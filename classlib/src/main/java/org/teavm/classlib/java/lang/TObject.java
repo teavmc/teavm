@@ -39,7 +39,6 @@ import org.teavm.runtime.RuntimeClass;
 import org.teavm.runtime.RuntimeObject;
 import org.teavm.runtime.Threads;
 import org.teavm.runtime.reflect.ClassInfo;
-
 @Superclass("")
 public class TObject {
     Monitor monitor;
@@ -51,10 +50,6 @@ public class TObject {
         TThread owner;
         int count;
         int id;
-        TThread entryHead;
-        TThread entryTail;
-        TThread waitHead;
-        TThread waitTail;
 
         Monitor() {
             this.owner = TThread.currentThread();
@@ -574,7 +569,7 @@ public class TObject {
     static void monitorEnterSyncThreaded(TObject o) {
         var me = TThread.currentThread();
         Threads.lockSync();
-        var monitor = o.monitor;
+        var monitor = (ThreadedMonitor) o.monitor;
         if (monitor == null) {
             monitor = createMonitorThreaded(o);
         }
@@ -589,7 +584,7 @@ public class TObject {
     static void monitorExitSyncThreaded(TObject o) {
         var me = TThread.currentThread();
         Threads.lockSync();
-        var monitor = o.monitor;
+        var monitor = (ThreadedMonitor) o.monitor;
         if (monitor == null || monitor.owner != me) {
             Threads.unlockSync();
             throw new TIllegalMonitorStateException();
@@ -601,15 +596,15 @@ public class TObject {
         Threads.unlockSync();
     }
 
-    private static Monitor createMonitorThreaded(TObject o) {
-        var monitor = new Monitor();
+    private static ThreadedMonitor createMonitorThreaded(TObject o) {
+        var monitor = new ThreadedMonitor();
         monitor.owner = null;
         monitor.id = readIdentitySlot(o);
         o.monitor = monitor;
         return monitor;
     }
 
-    private static void acquireThreaded(Monitor monitor, TThread me, int count) {
+    private static void acquireThreaded(ThreadedMonitor monitor, TThread me, int count) {
         while (monitor.owner != null) {
             me.nextWaiter = null;
             if (monitor.entryTail == null) {
@@ -627,7 +622,7 @@ public class TObject {
         monitor.count = count;
     }
 
-    private static void wakeEntryThreaded(Monitor monitor) {
+    private static void wakeEntryThreaded(ThreadedMonitor monitor) {
         var next = monitor.entryHead;
         if (next != null) {
             monitor.entryHead = next.nextWaiter;
@@ -643,7 +638,7 @@ public class TObject {
     final void waitThreaded(long timeout, int nanos) throws TInterruptedException {
         var me = TThread.currentThread();
         Threads.lockSync();
-        var monitor = this.monitor;
+        var monitor = (ThreadedMonitor) this.monitor;
         if (monitor == null || monitor.owner != me) {
             Threads.unlockSync();
             throw new TIllegalMonitorStateException();
@@ -688,7 +683,7 @@ public class TObject {
         }
     }
 
-    private static void removeWaiterThreaded(Monitor monitor, TThread thread) {
+    private static void removeWaiterThreaded(ThreadedMonitor monitor, TThread thread) {
         TThread previous = null;
         for (var current = monitor.waitHead; current != null; current = current.nextWaiter) {
             if (current == thread) {
@@ -719,7 +714,7 @@ public class TObject {
     private void notifyThreaded(boolean all) {
         var me = TThread.currentThread();
         Threads.lockSync();
-        var monitor = this.monitor;
+        var monitor = (ThreadedMonitor) this.monitor;
         if (monitor == null || monitor.owner != me) {
             Threads.unlockSync();
             throw new TIllegalMonitorStateException();
@@ -747,7 +742,7 @@ public class TObject {
         }
         Threads.lockSync();
         int result;
-        var monitor = this.monitor;
+        var monitor = (ThreadedMonitor) this.monitor;
         if (monitor == null) {
             result = readIdentitySlot(this);
             if (result == 0) {
@@ -771,5 +766,12 @@ public class TObject {
     @Unmanaged
     private static int readIdentitySlotLowLevel(RuntimeObject obj) {
         return Threads.loadInt(obj.toAddress().add(4));
+    }
+
+    static class ThreadedMonitor extends Monitor {
+        TThread entryHead;
+        TThread entryTail;
+        TThread waitHead;
+        TThread waitTail;
     }
 }

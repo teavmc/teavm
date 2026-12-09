@@ -179,4 +179,124 @@ public class TAtomicLong extends Number implements Serializable {
     public double doubleValue() {
         return value;
     }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects the methods above to the
+    // ones below, which use the C11 atomics on the field. Without threads nothing reaches them. Fully qualified
+    // names keep the lines above where they were, so a build without threads stays byte-identical.
+
+    private org.teavm.interop.Address valueAddress() {
+        return org.teavm.runtime.Threads.fieldAddress(this, "java.util.concurrent.atomic.AtomicLong", "value");
+    }
+
+    public final long getThreaded() {
+        return org.teavm.runtime.Threads.loadLong(valueAddress());
+    }
+
+    public final void setThreaded(long newValue) {
+        org.teavm.runtime.Threads.storeLong(valueAddress(), newValue);
+    }
+
+    public final void lazySetThreaded(long newValue) {
+        org.teavm.runtime.Threads.storeLong(valueAddress(), newValue);
+    }
+
+    public final boolean compareAndSetThreaded(long expect, long update) {
+        return org.teavm.runtime.Threads.casLong(valueAddress(), expect, update);
+    }
+
+    public final boolean weakCompareAndSetThreaded(long expect, long update) {
+        return compareAndSetThreaded(expect, update);
+    }
+
+    public final long getAndSetThreaded(long newValue) {
+        long current;
+        do {
+            current = getThreaded();
+        } while (!compareAndSetThreaded(current, newValue));
+        return current;
+    }
+
+    public final long getAndIncrementThreaded() {
+        return org.teavm.runtime.Threads.getAndAddLong(valueAddress(), 1L);
+    }
+
+    public final long getAndDecrementThreaded() {
+        return org.teavm.runtime.Threads.getAndAddLong(valueAddress(), -1L);
+    }
+
+    public final long getAndAddThreaded(long delta) {
+        return org.teavm.runtime.Threads.getAndAddLong(valueAddress(), delta);
+    }
+
+    public final long incrementAndGetThreaded() {
+        return org.teavm.runtime.Threads.getAndAddLong(valueAddress(), 1L) + 1L;
+    }
+
+    public final long decrementAndGetThreaded() {
+        return org.teavm.runtime.Threads.getAndAddLong(valueAddress(), -1L) - 1L;
+    }
+
+    public final long addAndGetThreaded(long delta) {
+        return org.teavm.runtime.Threads.getAndAddLong(valueAddress(), delta) + delta;
+    }
+
+    public final long getAndUpdateThreaded(LongUnaryOperator updateFunction) {
+        long previous;
+        long next;
+        do {
+            previous = getThreaded();
+            next = updateFunction.applyAsLong(previous);
+        } while (!compareAndSetThreaded(previous, next));
+        return previous;
+    }
+
+    public final long updateAndGetThreaded(LongUnaryOperator updateFunction) {
+        long previous;
+        long next;
+        do {
+            previous = getThreaded();
+            next = updateFunction.applyAsLong(previous);
+        } while (!compareAndSetThreaded(previous, next));
+        return next;
+    }
+
+    public final long getAndAccumulateThreaded(long x, LongBinaryOperator accumulatorFunction) {
+        long previous;
+        long next;
+        do {
+            previous = getThreaded();
+            next = accumulatorFunction.applyAsLong(previous, x);
+        } while (!compareAndSetThreaded(previous, next));
+        return previous;
+    }
+
+    public final long accumulateAndGetThreaded(long x, LongBinaryOperator accumulatorFunction) {
+        long previous;
+        long next;
+        do {
+            previous = getThreaded();
+            next = accumulatorFunction.applyAsLong(previous, x);
+        } while (!compareAndSetThreaded(previous, next));
+        return next;
+    }
+
+    public String toStringThreaded() {
+        return String.valueOf(getThreaded());
+    }
+
+    public int intValueThreaded() {
+        return (int) getThreaded();
+    }
+
+    public long longValueThreaded() {
+        return getThreaded();
+    }
+
+    public float floatValueThreaded() {
+        return getThreaded();
+    }
+
+    public double doubleValueThreaded() {
+        return getThreaded();
+    }
 }

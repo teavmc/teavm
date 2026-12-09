@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include "definitions.h"
 #include "stack.h"
+#include "core.h"
 
 #if TEAVM_THREADS
 
@@ -70,7 +71,25 @@ static inline void teavm_threads_setTlab(void* top, void* limit) {
 static inline int32_t teavm_threads_gcRequested() {
     return teavm_gcRequested;
 }
+static inline void teavm_threads_poll() {
+    if (teavm_gcRequested) {
+        teavm_threads_safepoint();
+    }
+}
 
+static inline int32_t teavm_threads_casByte(void* address, int8_t expected, int8_t value) {
+    return __atomic_compare_exchange_n((int8_t*) address, &expected, value, 0,
+            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+static inline int8_t teavm_threads_loadByte(void* address) {
+    return __atomic_load_n((int8_t*) address, __ATOMIC_SEQ_CST);
+}
+static inline void teavm_threads_storeByte(void* address, int8_t value) {
+    __atomic_store_n((int8_t*) address, value, __ATOMIC_SEQ_CST);
+}
+static inline void teavm_threads_writeBarrier(void* object) {
+    teavm_gc_writeBarrier(object);
+}
 static inline int32_t teavm_threads_casInt(void* address, int32_t expected, int32_t value) {
     return __atomic_compare_exchange_n((int32_t*) address, &expected, value, 0,
             __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);

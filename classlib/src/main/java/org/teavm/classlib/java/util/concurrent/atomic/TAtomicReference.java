@@ -159,4 +159,127 @@ public class TAtomicReference<V> implements Serializable {
             return value;
         }
     }
+
+    // Real OS threads (C target built with threads enabled): ThreadsTransformer redirects the methods above to the
+    // ones below, which use the C11 atomics on the field and mark the card table after every store. Without threads
+    // nothing reaches them. Fully qualified names keep the lines above where they were, so a build without threads
+    // stays byte-identical.
+
+    private org.teavm.interop.Address valueAddress() {
+        return org.teavm.runtime.Threads.fieldAddress(this, "java.util.concurrent.atomic.AtomicReference", "value");
+    }
+
+    @SuppressWarnings("unchecked")
+    public final V getThreaded() {
+        return (V) org.teavm.runtime.Threads.loadReference(valueAddress());
+    }
+
+    public final void setThreaded(V newValue) {
+        org.teavm.runtime.Threads.storeReference(valueAddress(), newValue);
+        org.teavm.runtime.Threads.writeBarrier(this);
+    }
+
+    public final void lazySetThreaded(V newValue) {
+        setThreaded(newValue);
+    }
+
+    public final boolean compareAndSetThreaded(V expect, V update) {
+        if (org.teavm.runtime.Threads.casReference(valueAddress(), expect, update)) {
+            org.teavm.runtime.Threads.writeBarrier(this);
+            return true;
+        }
+        return false;
+    }
+
+    public final boolean weakCompareAndSetThreaded(V expect, V update) {
+        return compareAndSetThreaded(expect, update);
+    }
+
+    public final V getAndSetThreaded(V newValue) {
+        V current;
+        do {
+            current = getThreaded();
+        } while (!compareAndSetThreaded(current, newValue));
+        return current;
+    }
+
+    public final V getAndUpdateThreaded(UnaryOperator<V> updateFunction) {
+        V previous;
+        V next;
+        do {
+            previous = getThreaded();
+            next = updateFunction.apply(previous);
+        } while (!compareAndSetThreaded(previous, next));
+        return previous;
+    }
+
+    public final V updateAndGetThreaded(UnaryOperator<V> updateFunction) {
+        V previous;
+        V next;
+        do {
+            previous = getThreaded();
+            next = updateFunction.apply(previous);
+        } while (!compareAndSetThreaded(previous, next));
+        return next;
+    }
+
+    public final V getAndAccumulateThreaded(V x, BinaryOperator<V> accumulatorFunction) {
+        V previous;
+        V next;
+        do {
+            previous = getThreaded();
+            next = accumulatorFunction.apply(previous, x);
+        } while (!compareAndSetThreaded(previous, next));
+        return previous;
+    }
+
+    public final V accumulateAndGetThreaded(V x, BinaryOperator<V> accumulatorFunction) {
+        V previous;
+        V next;
+        do {
+            previous = getThreaded();
+            next = accumulatorFunction.apply(previous, x);
+        } while (!compareAndSetThreaded(previous, next));
+        return next;
+    }
+
+    public String toStringThreaded() {
+        return String.valueOf(getThreaded());
+    }
+
+    public final V getPlainThreaded() {
+        return getThreaded();
+    }
+
+    public final void setPlainThreaded(V value) {
+        setThreaded(value);
+    }
+
+    public final V getOpaqueThreaded() {
+        return getThreaded();
+    }
+
+    public final void setOpaqueThreaded(V value) {
+        setThreaded(value);
+    }
+
+    public final V getAcquireThreaded() {
+        return getThreaded();
+    }
+
+    public final void setReleaseThreaded(V value) {
+        setThreaded(value);
+    }
+
+    public final V compareAndExchangeThreaded(V expectedValue, V newValue) {
+        while (true) {
+            V current = getThreaded();
+            if (current != expectedValue) {
+                return current;
+            }
+            if (compareAndSetThreaded(expectedValue, newValue)) {
+                return expectedValue;
+            }
+        }
+    }
 }

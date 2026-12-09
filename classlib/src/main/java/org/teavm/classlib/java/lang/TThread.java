@@ -22,7 +22,6 @@ import org.teavm.platform.Platform;
 import org.teavm.runtime.EventQueue;
 import org.teavm.runtime.Fiber;
 import org.teavm.runtime.Threads;
-
 public class TThread extends TObject implements TRunnable {
     private static TThread mainThread = new TThread("main");
     private static TThread currentThread = mainThread;
