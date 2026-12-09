@@ -205,25 +205,33 @@ void* teavm_threads_next(void* thread) {
 }
 
 void* teavm_threads_stackTopOf(void* thread) {
-    TeaVM_StackFrame** stackTop = ((TeaVM_Thread*) thread)->stackTop;
+    TeaVM_StackFrame** stackTop = __atomic_load_n(&((TeaVM_Thread*) thread)->stackTop, __ATOMIC_SEQ_CST);
     return stackTop != NULL ? *stackTop : NULL;
 }
 
 void* teavm_threads_tlabTopOf(void* thread) {
-    void** top = ((TeaVM_Thread*) thread)->tlabTop;
-    return top != NULL ? *top : NULL;
+    void** top = __atomic_load_n(&((TeaVM_Thread*) thread)->tlabTop, __ATOMIC_SEQ_CST);
+    void** limit = __atomic_load_n(&((TeaVM_Thread*) thread)->tlabLimit, __ATOMIC_SEQ_CST);
+    return top != NULL && limit != NULL ? *top : NULL;
 }
 
 void* teavm_threads_tlabLimitOf(void* thread) {
-    void** limit = ((TeaVM_Thread*) thread)->tlabLimit;
-    return limit != NULL ? *limit : NULL;
+    void** top = __atomic_load_n(&((TeaVM_Thread*) thread)->tlabTop, __ATOMIC_SEQ_CST);
+    void** limit = __atomic_load_n(&((TeaVM_Thread*) thread)->tlabLimit, __ATOMIC_SEQ_CST);
+    return top != NULL && limit != NULL ? *limit : NULL;
 }
 
+// A thread that is attaching publishes its TLS pointers one by one while a collection may already be looking at
+// its record, so each pointer is checked on its own.
 void teavm_threads_resetTlabOf(void* thread) {
     TeaVM_Thread* t = (TeaVM_Thread*) thread;
-    if (t->tlabTop != NULL) {
-        *t->tlabTop = NULL;
-        *t->tlabLimit = NULL;
+    void** top = __atomic_load_n(&t->tlabTop, __ATOMIC_SEQ_CST);
+    void** limit = __atomic_load_n(&t->tlabLimit, __ATOMIC_SEQ_CST);
+    if (top != NULL) {
+        *top = NULL;
+    }
+    if (limit != NULL) {
+        *limit = NULL;
     }
 }
 

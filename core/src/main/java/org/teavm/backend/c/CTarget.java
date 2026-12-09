@@ -368,7 +368,8 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         if (threads) {
             dependencyAnalyzer.linkMethod(new MethodReference("java.lang.Thread", ThreadsTransformer.THREAD_ENTRY))
                     .use();
-            dependencyAnalyzer.linkMethod(SafepointInsertion.POLL).use();
+            dependencyAnalyzer.linkMethod(SafepointInsertion.REQUESTED).use();
+            dependencyAnalyzer.linkMethod(SafepointInsertion.BLOCK).use();
         }
 
         dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwException",
