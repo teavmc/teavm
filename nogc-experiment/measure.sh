@@ -143,5 +143,64 @@ for program in NoAlloc Hello AllocLoop; do
     fi
 done
 
+# Step C: Epsilon mode (--gc epsilon: allocate, never collect). Built with a large maximum heap so that AllocLoop
+# (about 480 MB allocated in 200 rounds) completes, then once with a small one to show the out-of-memory stop.
+teavm_build() { # <program> <dir> <extra teavm options...>
+    local program=$1 dir=$2
+    shift 2
+    mkdir -p "$dir"
+    java -Xmx"$TEAVM_JVM_MAX" -cp "$fixed" org.teavm.cli.TeaVMRunner "nogcexp.$program" -t c -d "$dir/c" -O 2 \
+        "$@" -p "$out/classes" "$fixed" > "$dir/teavm.log" 2>&1 \
+        || { echo "TeaVM failed for $program ($*):"; tail -30 "$dir/teavm.log"; return 1; }
+    "$CC" $cflags -o "$dir/$program$exe" "$dir/c/all.c" $ldflags -lm > "$dir/cc.log" 2>&1 \
+        || { echo "compile failed for $program ($*):"; head -30 "$dir/cc.log"; return 1; }
+}
+
+{
+    echo "## Epsilon mode (--gc epsilon), step C"
+    echo
+} >> "$report"
+for program in NoAlloc Hello AllocLoop; do
+    dir="$out/epsilon-$program"
+    if teavm_build "$program" "$dir" --gc epsilon --min-heap 4 --max-heap 1024; then
+        bin="$dir/$program$exe"
+        {
+            echo "### $program"
+            echo
+            echo "- size: $(size_of "$bin") unstripped, $(stripped_size "$bin") stripped"
+            echo "- collector symbols left (from nm, names with GC_ or teavm_gc_): $("$NM" "$bin" 2> /dev/null | grep -c -E '(^|_)GC_|teavm_gc_' || true)"
+            echo
+            echo "Symbol sizes by category:"
+            echo
+            attribute "$bin" | sed 's/^/    /'
+            echo
+        } >> "$report"
+        if [ "$program" = AllocLoop ]; then
+            echo "Run (200 rounds): $("$bin" 200 2>&1 | tr '\n' ' ')" >> "$report"
+        else
+            echo "Run: $("$bin" 2>&1 | tr '\n' ' ')" >> "$report"
+        fi
+        echo >> "$report"
+    else
+        echo "- $program: build FAILED in epsilon mode (see $dir)" >> "$report"
+    fi
+done
+
+dir="$out/epsilon-oom"
+if teavm_build AllocLoop "$dir" --gc epsilon --min-heap 4 --max-heap 64; then
+    set +e
+    "$dir/AllocLoop$exe" 200 > "$dir/oom.out" 2>&1
+    oomCode=$?
+    set -e
+    oomOut=$(tr '\n' ' ' < "$dir/oom.out")
+    {
+        echo "### Out of memory in epsilon mode (AllocLoop, 200 rounds, --max-heap 64)"
+        echo
+        echo "- exit code: $oomCode (expect non-zero)"
+        echo "- output: $oomOut"
+        echo
+    } >> "$report"
+fi
+
 echo "report: $report"
 cat "$report"

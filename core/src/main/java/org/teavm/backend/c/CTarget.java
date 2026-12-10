@@ -110,6 +110,7 @@ import org.teavm.backend.c.intrinsic.reflection.WildcardTypeInfoIntrinsic;
 import org.teavm.backend.c.runtime.CResources;
 import org.teavm.backend.c.transform.CFileSystemTransformer;
 import org.teavm.backend.c.transform.ClassLoaderCResourceTransformation;
+import org.teavm.backend.c.transform.EpsilonGCTransformer;
 import org.teavm.backend.c.transform.SynchronizedMethodTransformer;
 import org.teavm.backend.lowlevel.analyze.LowLevelInliningFilterFactory;
 import org.teavm.backend.lowlevel.dependency.BufferDependencyListener;
@@ -223,6 +224,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private boolean lineNumbersGenerated;
     private SimpleStringPool stringPool;
     private boolean heapDump;
+    private boolean epsilonGC;
     private boolean obfuscated;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
     private ReflectionDependencyListener reflection;
@@ -246,6 +248,14 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
 
     public void setLineNumbersGenerated(boolean lineNumbersGenerated) {
         this.lineNumbersGenerated = lineNumbersGenerated;
+    }
+
+    /**
+     * teavmc: Epsilon mode, allocate and never collect. The collector is not linked, write barriers are not
+     * emitted, and a program that runs past the maximum heap size stops with a message.
+     */
+    public void setEpsilonGC(boolean epsilonGC) {
+        this.epsilonGC = epsilonGC;
     }
 
     public void setHeapDump(boolean heapDump) {
@@ -281,6 +291,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         transformers.add(new CFileSystemTransformer());
         transformers.add(new SynchronizedMethodTransformer());
         transformers.add(new ClassLoaderCResourceTransformation());
+        if (epsilonGC) {
+            transformers.add(new EpsilonGCTransformer());
+        }
         return transformers;
     }
 
@@ -438,7 +451,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
                 ? this.shadowStackTransformer
                 : new ShadowStackTransformer(characteristics);
         shadowStackTransformer.apply(program, method);
-        writeBarrierInsertion.apply(program);
+        if (!epsilonGC) {
+            writeBarrierInsertion.apply(program);
+        }
     }
 
     @Override
@@ -536,6 +551,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         }
         if (heapDump) {
             configHeaderWriter.println("#define TEAVM_HEAP_DUMP 1");
+        }
+        if (epsilonGC) {
+            configHeaderWriter.println("#define TEAVM_GC_EPSILON 1");
         }
         if (obfuscated) {
             configHeaderWriter.println("#define TEAVM_OBFUSCATED 1");

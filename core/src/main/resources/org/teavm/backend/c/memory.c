@@ -285,3 +285,11 @@ void teavm_virtualUncommit(void* addr, int64_t size) {
     // No-op for PSP
 }
 #endif
+
+// teavmc Epsilon mode (--gc epsilon): the heap is full and nothing is ever collected.
+#include <stdio.h>
+void teavm_epsilonOutOfMemory() {
+    fputs("out of memory: garbage collection is disabled (epsilon mode); raise the maximum heap size\n", stderr);
+    fflush(stderr);
+    abort();
+}

@@ -122,6 +122,7 @@ public class TeaVMTool {
     private boolean sharedBuffer;
     private ReferenceCache referenceCache;
     private boolean heapDump;
+    private boolean epsilonGC;
     private boolean shortFileNames;
     private boolean assertionsRemoved;
     private boolean asyncEnabled;
@@ -306,6 +307,11 @@ public class TeaVMTool {
         this.wasmDebugInfoLevel = wasmDebugInfoLevel;
     }
 
+    /** teavmc: C target only; allocate and never collect (see {@code CTarget.setEpsilonGC}). */
+    public void setEpsilonGC(boolean epsilonGC) {
+        this.epsilonGC = epsilonGC;
+    }
+
     public void setHeapDump(boolean heapDump) {
         this.heapDump = heapDump;
     }
@@ -407,6 +413,7 @@ public class TeaVMTool {
         cTarget.setMaxHeapSize(maxHeapSize);
         cTarget.setLineNumbersGenerated(debugInformationGenerated);
         cTarget.setHeapDump(heapDump);
+        cTarget.setEpsilonGC(epsilonGC);
         cTarget.setObfuscated(obfuscated);
         cTarget.setStrict(strict);
         cTarget.setFileNames(shortFileNames

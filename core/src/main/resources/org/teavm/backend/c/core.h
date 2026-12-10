@@ -293,6 +293,15 @@ extern int32_t teavm_classReferencesCount;
 extern void teavm_initClasses();
 
 
+#if TEAVM_GC_EPSILON
+// teavmc Epsilon mode: nothing is ever collected, so no card needs marking.
+inline static void teavm_gc_writeBarrier(void* object) {
+    (void) object;
+}
+inline static void teavm_gc_writeBarrierChecked(void* object) {
+    (void) object;
+}
+#else
 inline static void teavm_gc_writeBarrier(void* object) {
     intptr_t offset = (intptr_t) ((char*) object - (char*) teavm_gc_heapAddress) / teavm_gc_regionSize;
     ((char*) teavm_gc_cardTable)[offset] = 0;
@@ -306,6 +315,7 @@ inline static void teavm_gc_writeBarrierChecked(void* object) {
         teavm_gc_writeBarrier(object);
     }
 }
+#endif
 
 extern void* teavm_fillArray(void* array, ...);
 extern void* teavm_fillBooleanArray(void* array, ...);

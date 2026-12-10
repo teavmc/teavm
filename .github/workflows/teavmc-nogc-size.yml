@@ -39,3 +39,5 @@ jobs:
             build/nogc/*/*.top40
             build/nogc/*/teavm.log
             build/nogc/*/*.cc.log
+            build/nogc/*/cc.log
+            build/nogc/*/oom.out

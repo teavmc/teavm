@@ -141,6 +141,12 @@ public final class TeaVMRunner {
                 .desc("Minimum heap size in megabytes (for C and WebAssembly)")
                 .build());
         options.addOption(Option.builder()
+                .longOpt("gc")
+                .argName("mode")
+                .hasArg()
+                .desc("teavmc, C target: garbage collector mode, normal (default) or epsilon (allocate, never collect)")
+                .build());
+        options.addOption(Option.builder()
                 .longOpt("max-heap")
                 .argName("size")
                 .hasArg()
@@ -190,6 +196,7 @@ public final class TeaVMRunner {
         parseWasmOptions();
         parseCOptions();
         parseHeap();
+        parseGcMode();
 
         if (commandLine.hasOption("e")) {
             tool.setEntryPointName(commandLine.getOptionValue("e"));
@@ -353,6 +360,22 @@ public final class TeaVMRunner {
     private void parseCOptions() {
         if (commandLine.hasOption("heap-dump")) {
             tool.setHeapDump(true);
+        }
+    }
+
+    private void parseGcMode() {
+        if (commandLine.hasOption("gc")) {
+            switch (commandLine.getOptionValue("gc")) {
+                case "normal":
+                    break;
+                case "epsilon":
+                    tool.setEpsilonGC(true);
+                    break;
+                default:
+                    System.err.println("Wrong gc mode: normal or epsilon");
+                    printUsage();
+                    break;
+            }
         }
     }
 
