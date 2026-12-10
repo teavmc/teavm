@@ -68,3 +68,18 @@ if command -v gdb > /dev/null && [ -z "$exe" ] && grep -q '^- base, 200 rounds: 
     { echo; echo '## stack samples'; grep -E '^(=== |#)' stacks.txt | cut -c1-200 | sed 's/^/    /'; } >> "$report"
 fi
 cat "$report"
+
+# The heap checker (teavmc branch only): verify after every collection, on both programs.
+if grep -q teavm_gcVerifyFailed c-base/memory.c; then
+    javac --release 21 -nowarn -d classes "$here/src/HeapStress.java"
+    { echo; echo '## heap verification (-DTEAVM_GC_VERIFY=1)'; } >> "$report"
+    for program in AllocLoop HeapStress; do
+        java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner "nogcexp.$program" -t c -d "c-v$program" -O 2 \
+            --min-heap 4 --max-heap 256 -p classes cli.jar > "v$program.teavm.log" 2>&1 \
+            || { tail -30 "v$program.teavm.log"; exit 1; }
+        "$CC" -O2 -g -fwrapv -w -DTEAVM_GC_VERIFY=1 -o "v$program$exe" "c-v$program/all.c" $libs \
+            > "v$program.cc.log" 2>&1 || { head -30 "v$program.cc.log"; exit 1; }
+        run "v$program" 300
+    done
+    tail -3 "$report"
+fi

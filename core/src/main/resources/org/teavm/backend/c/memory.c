@@ -293,3 +293,18 @@ void teavm_epsilonOutOfMemory() {
     fflush(stderr);
     abort();
 }
+
+// teavmc: heap verification after every collection, compiled in with -DTEAVM_GC_VERIFY=1.
+#ifndef TEAVM_GC_VERIFY
+    #define TEAVM_GC_VERIFY 0
+#endif
+#include <inttypes.h>
+int32_t teavm_gcVerifyEnabled() {
+    return TEAVM_GC_VERIFY;
+}
+void teavm_gcVerifyFailed(int32_t check, int64_t offset, int64_t heapSize) {
+    fprintf(stderr, "heap verification failed: check %" PRId32 " at offset %" PRId64 " of %" PRId64 "\n",
+            check, offset, heapSize);
+    fflush(stderr);
+    abort();
+}

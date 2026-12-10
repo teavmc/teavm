@@ -80,6 +80,12 @@ public final class GC {
     @Import(name = "teavm_outOfMemory")
     public static native void outOfMemory();
 
+    @Import(name = "teavm_gcVerifyEnabled")
+    private static native int verifyEnabled();
+
+    @Import(name = "teavm_gcVerifyFailed")
+    private static native void verifyFailed(int check, long offset, long heapSize);
+
     public static int getFreeMemory() {
         return freeMemory;
     }
@@ -211,6 +217,44 @@ public final class GC {
         currentChunkLimit = currentChunk.toAddress().add(currentChunk.size);
 
         Address.fill(cardTable(), CARD_VALID, getRegionCount());
+
+        if (verifyEnabled() != 0) {
+            verifyHeap();
+        }
+    }
+
+    /**
+     * teavmc: checks the heap after a collection (C builds compiled with -DTEAVM_GC_VERIFY=1). The chunks must
+     * cover the heap exactly, lastChunk must be the last one, and every free-list entry must be a free chunk.
+     */
+    private static void verifyHeap() {
+        long heapSize = availableBytes();
+        Address limit = heapAddress().add(heapSize);
+        FreeChunk object = heapAddress().toStructure();
+        FreeChunk previous = object;
+        while (object.toAddress().isLessThan(limit)) {
+            int size = objectSize(object);
+            long offset = object.toAddress().toLong() - heapAddress().toLong();
+            if (size < MIN_CHUNK_SIZE || size % MIN_CHUNK_SIZE != 0) {
+                verifyFailed(1, offset, heapSize);
+            }
+            previous = object;
+            object = object.toAddress().add(size).toStructure();
+        }
+        if (object.toAddress() != limit) {
+            verifyFailed(2, previous.toAddress().toLong() - heapAddress().toLong(), heapSize);
+        }
+        if (lastChunk != previous) {
+            verifyFailed(3, lastChunk.toAddress().toLong() - heapAddress().toLong(), heapSize);
+        }
+        FreeChunkHolder holder = currentChunkPointer;
+        for (int i = 0; i < freeChunks; ++i) {
+            FreeChunk free = holder.value;
+            if (!isInHeap(free.toAddress()) || free.classReference != 0) {
+                verifyFailed(4, free.toAddress().toLong() - heapAddress().toLong(), heapSize);
+            }
+            holder = Structure.add(FreeChunkHolder.class, holder, 1);
+        }
     }
 
     private static void doCollectGarbage() {

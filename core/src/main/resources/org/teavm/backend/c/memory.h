@@ -19,3 +19,5 @@ extern void teavm_gc_resizeHeap(int64_t newSize);
 extern void teavm_registerStaticGcRoots(void***, int);
 extern void teavm_initStaticGcRoots();
 extern void teavm_epsilonOutOfMemory();
+extern int32_t teavm_gcVerifyEnabled();
+extern void teavm_gcVerifyFailed(int32_t check, int64_t offset, int64_t heapSize);
