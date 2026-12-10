@@ -37,6 +37,9 @@ jobs:
         run: |
           [ -d upstream ] && cd upstream
           ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Install gdb
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdb
       - name: Run
         run: |
           src=.
