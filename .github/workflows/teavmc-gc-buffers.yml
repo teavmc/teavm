@@ -1,0 +1,59 @@
+# teavmc: direct buffers under the collector (U8), on our branch and on plain upstream.
+name: teavmc GC buffers
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'experiment/no-gc'
+    paths:
+      - 'nogc-gc-hang/buffers.sh'
+      - 'nogc-gc-hang/src/BufferStress.java'
+      - 'core/src/main/java/org/teavm/runtime/GC.java'
+      - '.github/workflows/teavmc-gc-buffers.yml'
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        source: [teavmc, upstream-0.17.1]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.source == 'upstream-0.17.1'
+        with:
+          repository: konsoletyper/teavm
+          ref: '0.17.1'
+          path: upstream
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the TeaVM CLI
+        run: |
+          [ -d upstream ] && cd upstream
+          ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Install GNU time
+        if: runner.os == 'Linux'
+        run: '[ -x /usr/bin/time ] || { sudo apt-get update -qq && sudo apt-get install -y -qq time; }'
+      - name: Run
+        run: |
+          src=.
+          [ -d upstream ] && src=upstream
+          bash nogc-gc-hang/buffers.sh "$(ls $src/tools/cli/build/libs/cli-*-all.jar | head -1)" $src build/buffers
+      - name: Summary
+        if: always()
+        run: '[ -f build/buffers/report.md ] && cat build/buffers/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: buffers-${{ matrix.os }}-${{ matrix.source }}
+          path: |
+            build/buffers/report.md
+            build/buffers/*.log

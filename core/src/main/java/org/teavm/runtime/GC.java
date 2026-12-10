@@ -659,7 +659,8 @@ public final class GC {
                 var fieldOffset = cls.enumValues.toInt();
                 var fieldAddress = buffer.toAddress().add(fieldOffset).add(Address.sizeOf());
                 var dataAddress = fieldAddress.getAddress();
-                if (dataAddress == null) {
+                // teavmc: was "== null", so the memory of a dead direct buffer was never freed.
+                if (dataAddress != null) {
                     free(dataAddress);
                 }
                 return;
