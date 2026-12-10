@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# teavmc: where does TeaVM's collector stall on AllocLoop? Same program, one thing changed per case.
+#
+# usage: gc-hang.sh <teavm-cli-all.jar> <teavm-source-dir> <out-dir>
+# env:   CC (default clang), RUN_LIMIT (seconds, default 60)
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+jar=$1
+repo=$(cd "$2" && pwd)
+out=$3
+CC=${CC:-clang}
+RUN_LIMIT=${RUN_LIMIT:-60}
+exe=""
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" ;; esac
+
+mkdir -p "$out/classes" "$out/services/META-INF/services"
+cp "$jar" "$out/cli.jar"
+for module in classlib jso/impl metaprogramming/impl platform; do
+    cat "$repo/$module/src/main/resources/META-INF/services/org.teavm.vm.spi.TeaVMPlugin"
+    echo
+done | grep -v '^\s*$' > "$out/services/META-INF/services/org.teavm.vm.spi.TeaVMPlugin"
+(cd "$out/services" && jar uf ../cli.jar META-INF/services/org.teavm.vm.spi.TeaVMPlugin)
+cd "$out"
+javac --release 21 -nowarn -d classes "$here/../nogc-experiment/src/nogcexp/AllocLoop.java"
+report=report.md
+echo "# AllocLoop, $(uname -s), $("$CC" --version | head -1), limit ${RUN_LIMIT}s" > "$report"
+
+build() { # <name> <min-heap> <max-heap> <C optimisation>
+    java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner nogcexp.AllocLoop -t c -d "$1" -O 2 \
+        --min-heap "$2" --max-heap "$3" -p classes cli.jar > "$1.teavm.log" 2>&1 \
+        || { tail -30 "$1.teavm.log"; exit 1; }
+    "$CC" "$4" -g -fwrapv -w -o "$1$exe" "$1/all.c" -lm > "$1.cc.log" 2>&1 || { head -30 "$1.cc.log"; exit 1; }
+}
+
+run() { # <name> <rounds>
+    local start code=0 output
+    start=$(date +%s%N)
+    output=$(timeout "$RUN_LIMIT" "./$1$exe" "$2" 2>&1) || code=$?
+    echo "- $1, $2 rounds: exit $code, wall $(( ($(date +%s%N) - start) / 1000000 )) ms, $(echo $output)" >> "$report"
+}
+
+build base 4 64 -O2
+build cO0 4 64 -O0
+build max256 4 256 -O2
+build fixed64 64 64 -O2
+for rounds in 1 5 10 20 40 80 200; do run base "$rounds"; done
+for name in cO0 max256 fixed64; do run "$name" 20; run "$name" 200; done
+
+# where is the stalled program? three stack samples, ten seconds apart
+if command -v gdb > /dev/null && [ -z "$exe" ] && grep -q '^- base, 200 rounds: exit 124' "$report"; then
+    ./base 200 > /dev/null 2>&1 &
+    pid=$!
+    for sample in 1 2 3; do
+        sleep 10
+        echo "=== sample $sample" >> stacks.txt
+        sudo gdb -p "$pid" -batch -ex bt >> stacks.txt 2>&1 || true
+    done
+    kill "$pid" || true
+    { echo; echo '## stack samples'; grep -E '^(=== |#)' stacks.txt | cut -c1-200 | sed 's/^/    /'; } >> "$report"
+fi
+cat "$report"

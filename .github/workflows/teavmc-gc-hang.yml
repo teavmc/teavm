@@ -1,0 +1,56 @@
+# teavmc: isolates the collector stall found by the no-GC experiment, on our branch and on plain upstream.
+name: teavmc GC stall
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'experiment/no-gc'
+    paths:
+      - 'nogc-gc-hang/**'
+      - '.github/workflows/teavmc-gc-hang.yml'
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        source: [teavmc, upstream-0.17.1]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.source == 'upstream-0.17.1'
+        with:
+          repository: konsoletyper/teavm
+          ref: '0.17.1'
+          path: upstream
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the TeaVM CLI
+        run: |
+          [ -d upstream ] && cd upstream
+          ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Run
+        run: |
+          src=.
+          [ -d upstream ] && src=upstream
+          [ "$RUNNER_OS" = Windows ] && export CC=gcc
+          bash nogc-gc-hang/gc-hang.sh "$(ls $src/tools/cli/build/libs/cli-*-all.jar | head -1)" $src build/gc-hang
+      - name: Summary
+        if: always()
+        run: '[ -f build/gc-hang/report.md ] && cat build/gc-hang/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gc-hang-${{ matrix.os }}-${{ matrix.source }}
+          path: |
+            build/gc-hang/report.md
+            build/gc-hang/stacks.txt
+            build/gc-hang/*.log
