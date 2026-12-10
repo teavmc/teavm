@@ -45,6 +45,18 @@ ldflags="-Wl,--gc-sections"
 
 size_of() { wc -c < "$1" | tr -d ' '; }
 
+# runs a program with a time limit; prints its output on one line, plus [exit N] or [TIMEOUT] when it did not end well
+run_limited() {
+    local start end code out
+    start=$(date +%s%N)
+    out=$(timeout "${RUN_LIMIT:-120}" "$@" 2>&1 | tr '\n' ' '; exit "${PIPESTATUS[0]}") && code=0 || code=$?
+    end=$(date +%s%N)
+    printf '%s' "$out"
+    if [ "$code" -eq 124 ]; then printf '[TIMEOUT after %ss]' "${RUN_LIMIT:-120}"
+    elif [ "$code" -ne 0 ]; then printf '[exit %s]' "$code"; fi
+    printf ' (wall %s ms)' $(( (end - start) / 1000000 ))
+}
+
 stripped_size() {
     cp "$1" "$1.stripped"
     if "$STRIP" "$1.stripped" 2> /dev/null; then size_of "$1.stripped"; else echo "?"; fi
@@ -58,6 +70,7 @@ attribute() {
             for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
             return v
         }
+        NF >= 4 && $3 ~ /^[bB]$/ { bss += hex($2); next }
         NF >= 4 {
             size = hex($2); name = $4; cat = "other"
             if (name ~ /Allocator|teavm_alloc/) cat = "allocator"
@@ -69,7 +82,11 @@ attribute() {
             sums[cat] += size; total += size
             print size, cat, name > "/dev/stderr"
         }
-        END { for (c in sums) printf "%s %d\n", c, sums[c]; printf "symbols-total %d\n", total }
+        END {
+            for (c in sums) printf "%s %d\n", c, sums[c]
+            printf "symbols-total %d (code and data in the file)\n", total
+            printf "zz-bss %d (zero-filled memory: RAM only, not in the file)\n", bss
+        }
     ' 2> "$1.symbols" | sort
     sort -rn "$1.symbols" | head -40 > "$1.top40"
 }
@@ -111,7 +128,8 @@ for program in NoAlloc Hello AllocLoop; do
         echo "- edits applied: GC-root macros replaced $rootsEdited (expect 2); barrier stores left $barrierLeft (expect 0)"
     } >> "$report"
 
-    for variant in c c-noroots c-nobarrier c-neither; do
+    # the size-bound variants are optional (MEASURE_VARIANTS empty skips them); their numbers rarely change
+    for variant in c ${MEASURE_VARIANTS-c-noroots c-nobarrier c-neither}; do
         bin="$dir/$program-$variant$exe"
         if "$CC" $cflags -o "$bin" "$dir/$variant/all.c" $ldflags -lm > "$dir/$variant.cc.log" 2>&1; then
             echo "- $variant: $(size_of "$bin") unstripped, $(stripped_size "$bin") stripped" >> "$report"
@@ -129,14 +147,16 @@ for program in NoAlloc Hello AllocLoop; do
         attribute "$base" | sed 's/^/    /' >> "$report"
         echo >> "$report"
         if [ "$program" = AllocLoop ]; then
-            echo "Run (unchanged build): $("$base" 200 2>&1 | tr '\n' ' ')" >> "$report"
+            echo "Run (unchanged build, 20 rounds): $(run_limited "$base" 20)" >> "$report"
+            echo >> "$report"
+            echo "Run (unchanged build, 200 rounds): $(run_limited "$base" 200)" >> "$report"
         else
-            echo "Run (unchanged build): $("$base" 2>&1 | tr '\n' ' ')" >> "$report"
+            echo "Run (unchanged build): $(run_limited "$base")" >> "$report"
         fi
         if [ "$program" = NoAlloc ]; then
             for variant in c-noroots c-nobarrier c-neither; do
                 [ -f "$dir/$program-$variant$exe" ] \
-                    && echo "Run ($variant): $("$dir/$program-$variant$exe" 2>&1 | tr '\n' ' ')" >> "$report"
+                    && echo "Run ($variant): $(run_limited "$dir/$program-$variant$exe")" >> "$report"
             done
         fi
         echo >> "$report"
@@ -176,9 +196,11 @@ for program in NoAlloc Hello AllocLoop; do
             echo
         } >> "$report"
         if [ "$program" = AllocLoop ]; then
-            echo "Run (200 rounds): $("$bin" 200 2>&1 | tr '\n' ' ')" >> "$report"
+            echo "Run (20 rounds): $(run_limited "$bin" 20)" >> "$report"
+            echo >> "$report"
+            echo "Run (200 rounds): $(run_limited "$bin" 200)" >> "$report"
         else
-            echo "Run: $("$bin" 2>&1 | tr '\n' ' ')" >> "$report"
+            echo "Run: $(run_limited "$bin")" >> "$report"
         fi
         echo >> "$report"
     else
@@ -189,7 +211,7 @@ done
 dir="$out/epsilon-oom"
 if teavm_build AllocLoop "$dir" --gc epsilon --min-heap 4 --max-heap 64; then
     set +e
-    "$dir/AllocLoop$exe" 200 > "$dir/oom.out" 2>&1
+    timeout "${RUN_LIMIT:-120}" "$dir/AllocLoop$exe" 200 > "$dir/oom.out" 2>&1
     oomCode=$?
     set -e
     oomOut=$(tr '\n' ' ' < "$dir/oom.out")
