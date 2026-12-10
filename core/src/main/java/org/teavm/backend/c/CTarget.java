@@ -112,6 +112,7 @@ import org.teavm.backend.c.runtime.CResources;
 import org.teavm.backend.c.transform.CFileSystemTransformer;
 import org.teavm.backend.c.transform.ClassLoaderCResourceTransformation;
 import org.teavm.backend.c.transform.EpsilonGCTransformer;
+import org.teavm.backend.c.transform.NoGCTransformer;
 import org.teavm.backend.c.transform.SynchronizedMethodTransformer;
 import org.teavm.backend.lowlevel.analyze.LowLevelInliningFilterFactory;
 import org.teavm.backend.lowlevel.dependency.BufferDependencyListener;
@@ -305,6 +306,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         if (epsilonGC) {
             transformers.add(new EpsilonGCTransformer());
         }
+        if (noAllocation) {
+            transformers.add(new NoGCTransformer());
+        }
         return transformers;
     }
 
@@ -467,10 +471,14 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         classInitializerEliminator.apply(program);
         new CoroutineTransformation(controller.getUnprocessedClassSource(), asyncMethods, hasThreads)
                 .apply(program, method.getReference());
-        var shadowStackTransformer = !incremental
-                ? this.shadowStackTransformer
-                : new ShadowStackTransformer(characteristics);
-        shadowStackTransformer.apply(program, method);
+        // teavmc strict no-GC: no frames. No collector reads roots, nothing unwinds (a failed check aborts), and
+        // stack traces need exception objects, which cannot be created.
+        if (!noAllocation) {
+            var shadowStackTransformer = !incremental
+                    ? this.shadowStackTransformer
+                    : new ShadowStackTransformer(characteristics);
+            shadowStackTransformer.apply(program, method);
+        }
         if (!epsilonGC) {
             writeBarrierInsertion.apply(program);
         }
@@ -555,6 +563,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
                 controller.getDiagnostics(), classes, controller.getUnprocessedClassSource(), hierarchy, intrinsics,
                 generators, asyncMethods::contains, buildTarget, controller.getClassInitializerInfo(), incremental,
                 vmAssertions, vmAssertions || heapDump, obfuscated, types, typeLiterals, metadataRequirements);
+        context.setNoGC(noAllocation);
         for (var clsName : classes.getClassNames()) {
             types.add(ValueType.object(clsName));
         }
@@ -1297,7 +1306,10 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         writer.println("int " + mainFunctionName + "(int argc, char** argv) {").indent();
 
         writer.println("teavm_beforeInit();");
-        writer.println("teavm_initHeap(" + minHeapSize + ", " + maxHeapSize + ");");
+        // teavmc strict no-GC: nothing allocates, so no heap is reserved
+        if (!noAllocation) {
+            writer.println("teavm_initHeap(" + minHeapSize + ", " + maxHeapSize + ");");
+        }
         generateVirtualTableHeaders(context, writer);
         writer.println("teavm_initStringPool();");
         for (ValueType type : types) {
@@ -1311,6 +1323,17 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         }
         writer.println("teavm_afterInitClasses();");
         generateStaticInitializerCalls(classContext, writer, classes);
+        if (noAllocation) {
+            // teavmc strict no-GC: class objects and the String initializer allocate, and fibers need the heap,
+            // so main is called directly with a null argument: reading args stops with a NullPointerException message.
+            var mainRef = new MethodReference(controller.getEntryPoint(), "main", ValueType.parse(String[].class),
+                    ValueType.parse(void.class));
+            classContext.importMethod(mainRef, true);
+            writer.println(context.getNames().forMethod(mainRef) + "(NULL);");
+            writer.println("return 0;");
+            writer.outdent().println("}");
+            return;
+        }
         for (var type : typeLiterals) {
             if (type instanceof ValueType.Object) {
                 if (isSpecialClass(context, ((ValueType.Object) type).getClassName())) {
@@ -1336,7 +1359,8 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         NameProvider names = context.getContext().getNames();
         Characteristics characteristics = context.getContext().getCharacteristics();
         MethodDescriptor clinitDescriptor = new MethodDescriptor("<clinit>", ValueType.VOID);
-        if (classes.getClassNames().contains(GC.class.getName())) {
+        // teavmc strict no-GC: GC's initializer builds the free list inside the heap, which does not exist
+        if (!noAllocation && classes.getClassNames().contains(GC.class.getName())) {
             MethodReference methodRef = new MethodReference(GC.class.getName(), clinitDescriptor);
             context.importMethod(methodRef, true);
             writer.println(names.forMethod(methodRef) + "();");
@@ -1435,7 +1459,8 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
 
     @Override
     public boolean isAsyncSupported() {
-        return true;
+        // teavmc strict no-GC: an asynchronous method (sleep, monitor wait) needs fibers, which allocate.
+        return !noAllocation;
     }
 
     @Override

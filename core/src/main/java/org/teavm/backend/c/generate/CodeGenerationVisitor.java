@@ -515,7 +515,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     }
 
     private boolean needsCallSiteId() {
-        return managed;
+        return managed && !context.isNoGC();
     }
 
     @Override

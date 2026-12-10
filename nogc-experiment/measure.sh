@@ -229,15 +229,24 @@ fi
     echo "## No-GC mode (--gc none): the build check"
     echo
 } >> "$report"
-for program in NoAlloc Hello AllocLoop; do
+for program in NoAlloc NullAbort Hello AllocLoop; do
     dir="$out/none-$program"
     mkdir -p "$dir"
     if teavm_build "$program" "$dir" --gc none --min-heap 4 --max-heap 64 > "$dir/build.log" 2>&1; then
-        echo "- $program: built; run: $(run_limited "$dir/$program$exe")" >> "$report"
+        bin="$dir/$program$exe"
+        {
+            echo "- $program: built, $(size_of "$bin") unstripped, $(stripped_size "$bin") stripped; run: $(run_limited "$bin")"
+            echo
+            echo "    Symbol sizes by category:"
+            attribute "$bin" | sed 's/^/        /'
+        } >> "$report"
     else
         if grep -q "^java\.lang\.\|^Exception in" "$dir/teavm.log"; then
             echo "- $program: COMPILER CRASHED" >> "$report"
             grep -m3 -A3 "java\.lang\." "$dir/teavm.log" | sed "s/^/    /" >> "$report"
+        elif [ -s "$dir/cc.log" ]; then
+            echo "- $program: C COMPILE FAILED" >> "$report"
+            grep -m8 -i "error" "$dir/cc.log" | cut -c1-240 | sed "s/^/    /" >> "$report"
         else
             echo "- $program: refused" >> "$report"
         fi

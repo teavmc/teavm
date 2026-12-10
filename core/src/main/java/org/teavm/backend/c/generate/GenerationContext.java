@@ -56,6 +56,7 @@ public class GenerationContext {
     private boolean incremental;
     private boolean vmAssertions;
     private boolean heapDump;
+    private boolean noGC;
     private boolean obfuscated;
     private Set<ValueType> types;
     private Set<ValueType> typeLiterals;
@@ -173,6 +174,18 @@ public class GenerationContext {
 
     public boolean isHeapDump() {
         return heapDump;
+    }
+
+    /**
+     * teavmc: strict no-GC mode. Methods get no shadow-stack frame (no collector needs roots, and a failed check
+     * aborts instead of unwinding), so no call-site id is written either.
+     */
+    public boolean isNoGC() {
+        return noGC;
+    }
+
+    public void setNoGC(boolean noGC) {
+        this.noGC = noGC;
     }
 
     public boolean isVmAssertions() {
