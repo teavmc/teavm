@@ -1,3 +1,5 @@
+> **This is teavmc, an unofficial, experimental fork of TeaVM, not affiliated with it.** What it tries and why: [TEAVMC.md](TEAVMC.md). For TeaVM itself go to [konsoletyper/teavm](https://github.com/konsoletyper/teavm).
+
 # TeaVM
 
 [![.github/workflows/ci.yml](https://github.com/konsoletyper/teavm/actions/workflows/ci.yml/badge.svg)](https://github.com/konsoletyper/teavm/actions/workflows/ci.yml)
