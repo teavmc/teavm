@@ -1576,21 +1576,19 @@ public final class GC {
                 totalChunks++;
             }
         } else if (canShrinkHeap()) {
-            long minimumSize = lastChunk.toAddress().toLong() - heapAddress().toLong();
-            if (lastChunk.classReference != 0) {
-                minimumSize += objectSize(lastChunk);
-            }
+            // teavmc: a free last chunk is trimmed, never removed. Removing it dropped the last free-list entry,
+            // which need not be this chunk, and left lastChunk at the new end of the heap.
+            long lastOffset = lastChunk.toAddress().toLong() - heapAddress().toLong();
+            boolean lastFree = lastChunk.classReference == 0;
+            long minimumSize = lastOffset + (lastFree ? MIN_CHUNK_SIZE : objectSize(lastChunk));
             if (newSize < minimumSize) {
                 newSize = minimumSize;
-                if (newSize == oldSize) {
-                    return;
-                }
             }
-            if (newSize == minimumSize) {
-                freeChunks--;
-                totalChunks--;
-            } else {
-                lastChunk.size -= (int) (oldSize - newSize);
+            if (newSize >= oldSize) {
+                return;
+            }
+            if (lastFree) {
+                lastChunk.size = (int) (newSize - lastOffset);
             }
             resizeHeap(newSize);
 
