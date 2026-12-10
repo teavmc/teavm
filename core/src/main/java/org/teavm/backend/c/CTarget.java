@@ -63,6 +63,7 @@ import org.teavm.backend.c.generators.GeneratorFactory;
 import org.teavm.backend.c.generators.ReferenceQueueGenerator;
 import org.teavm.backend.c.generators.ReflectionGenerator;
 import org.teavm.backend.c.generators.WeakReferenceGenerator;
+import org.teavm.backend.c.analyze.NoAllocationDependencyListener;
 import org.teavm.backend.c.intrinsic.AddressIntrinsic;
 import org.teavm.backend.c.intrinsic.CResourcesIntrinsic;
 import org.teavm.backend.c.intrinsic.ConsoleIntrinsic;
@@ -225,6 +226,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private SimpleStringPool stringPool;
     private boolean heapDump;
     private boolean epsilonGC;
+    private boolean noAllocation;
     private boolean obfuscated;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
     private ReflectionDependencyListener reflection;
@@ -256,6 +258,14 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
      */
     public void setEpsilonGC(boolean epsilonGC) {
         this.epsilonGC = epsilonGC;
+    }
+
+    /**
+     * teavmc: no-GC mode, fail the build when code reachable from {@code main} allocates. Meant to be used
+     * together with {@link #setEpsilonGC}: the runtime itself still allocates in this first version.
+     */
+    public void setNoAllocation(boolean noAllocation) {
+        this.noAllocation = noAllocation;
     }
 
     public void setHeapDump(boolean heapDump) {
@@ -299,8 +309,12 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
 
     @Override
     public List<DependencyListener> getDependencyListeners() {
-        return Arrays.asList(new CDependencyListener(), exportDependencyListener, new InteropDependencyListener(),
-                new WeakReferenceDependencyListener());
+        var listeners = new ArrayList<DependencyListener>(Arrays.asList(new CDependencyListener(),
+                exportDependencyListener, new InteropDependencyListener(), new WeakReferenceDependencyListener()));
+        if (noAllocation) {
+            listeners.add(new NoAllocationDependencyListener(() -> controller.getEntryPoint()));
+        }
+        return listeners;
     }
 
     @Override

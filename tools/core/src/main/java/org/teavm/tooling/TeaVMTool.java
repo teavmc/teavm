@@ -123,6 +123,7 @@ public class TeaVMTool {
     private ReferenceCache referenceCache;
     private boolean heapDump;
     private boolean epsilonGC;
+    private boolean noAllocation;
     private boolean shortFileNames;
     private boolean assertionsRemoved;
     private boolean asyncEnabled;
@@ -312,6 +313,11 @@ public class TeaVMTool {
         this.epsilonGC = epsilonGC;
     }
 
+    /** teavmc: C target only; fail the build on allocation (see {@code CTarget.setNoAllocation}). */
+    public void setNoAllocation(boolean noAllocation) {
+        this.noAllocation = noAllocation;
+    }
+
     public void setHeapDump(boolean heapDump) {
         this.heapDump = heapDump;
     }
@@ -414,6 +420,7 @@ public class TeaVMTool {
         cTarget.setLineNumbersGenerated(debugInformationGenerated);
         cTarget.setHeapDump(heapDump);
         cTarget.setEpsilonGC(epsilonGC);
+        cTarget.setNoAllocation(noAllocation);
         cTarget.setObfuscated(obfuscated);
         cTarget.setStrict(strict);
         cTarget.setFileNames(shortFileNames

@@ -144,7 +144,8 @@ public final class TeaVMRunner {
                 .longOpt("gc")
                 .argName("mode")
                 .hasArg()
-                .desc("teavmc, C target: garbage collector mode, normal (default) or epsilon (allocate, never collect)")
+                .desc("teavmc, C target: garbage collector mode, normal (default), epsilon (allocate, never collect) "
+                        + "or none (as epsilon, and the build fails on any allocation reachable from main)")
                 .build());
         options.addOption(Option.builder()
                 .longOpt("max-heap")
@@ -371,8 +372,12 @@ public final class TeaVMRunner {
                 case "epsilon":
                     tool.setEpsilonGC(true);
                     break;
+                case "none":
+                    tool.setEpsilonGC(true);
+                    tool.setNoAllocation(true);
+                    break;
                 default:
-                    System.err.println("Wrong gc mode: normal or epsilon");
+                    System.err.println("Wrong gc mode: normal, epsilon or none");
                     printUsage();
                     break;
             }

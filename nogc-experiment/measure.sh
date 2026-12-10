@@ -224,5 +224,22 @@ if teavm_build AllocLoop "$dir" --gc epsilon --min-heap 4 --max-heap 64; then
     } >> "$report"
 fi
 
+# Step B, first slice: --gc none must build NoAlloc and refuse the programs that allocate.
+{
+    echo "## No-GC mode (--gc none): the build check"
+    echo
+} >> "$report"
+for program in NoAlloc Hello AllocLoop; do
+    dir="$out/none-$program"
+    mkdir -p "$dir"
+    if teavm_build "$program" "$dir" --gc none --min-heap 4 --max-heap 64 > "$dir/build.log" 2>&1; then
+        echo "- $program: built; run: $(run_limited "$dir/$program$exe")" >> "$report"
+    else
+        echo "- $program: refused or failed" >> "$report"
+    fi
+    grep 'no-GC' "$dir/teavm.log" | head -20 | sed 's/^/    /' >> "$report" || true
+    echo >> "$report"
+done
+
 echo "report: $report"
 cat "$report"
