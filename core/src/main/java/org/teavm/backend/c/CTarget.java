@@ -227,6 +227,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private boolean heapDump;
     private boolean epsilonGC;
     private boolean noAllocation;
+    private String entryPoint;
     private boolean obfuscated;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
     private ReflectionDependencyListener reflection;
@@ -312,9 +313,14 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         var listeners = new ArrayList<DependencyListener>(Arrays.asList(new CDependencyListener(),
                 exportDependencyListener, new InteropDependencyListener(), new WeakReferenceDependencyListener()));
         if (noAllocation) {
-            listeners.add(new NoAllocationDependencyListener(() -> controller.getEntryPoint()));
+            listeners.add(new NoAllocationDependencyListener(() -> entryPoint));
         }
         return listeners;
+    }
+
+    @Override
+    public void setEntryPoint(String entryPoint, String name) {
+        this.entryPoint = entryPoint;
     }
 
     @Override
