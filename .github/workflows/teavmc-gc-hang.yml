@@ -7,6 +7,7 @@ on:
       - 'experiment/no-gc'
     paths:
       - 'nogc-gc-hang/**'
+      - 'core/src/main/java/org/teavm/runtime/GC.java'
       - '.github/workflows/teavmc-gc-hang.yml'
 jobs:
   run:
