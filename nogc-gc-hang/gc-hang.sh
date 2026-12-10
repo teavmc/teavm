@@ -59,8 +59,8 @@ if command -v gdb > /dev/null && [ -z "$exe" ] && grep -q '^- base, 200 rounds: 
     done
     kill "$pid" || true
     # one endless sweep, or many short ones? count entries into sweep over 20 seconds
-    ( sleep 20; pkill -INT -x base ) &
-    sudo gdb -batch -ex 'break meth_otr_GC_sweep' -ex 'ignore 1 1000000000' -ex run -ex 'info breakpoints' \
+    ( sleep 20; sudo pkill -INT -x base ) &
+    sudo timeout -k 5 90 gdb -batch -ex 'break meth_otr_GC_sweep' -ex 'ignore 1 1000000000' -ex run -ex 'info breakpoints' \
         --args ./base 200 > count.txt 2>&1 || true
     wait
     { echo; echo '## sweep entries in 20 s of the stalled run (under gdb)'; grep -E 'already hit|SIGINT|^#0' count.txt | cut -c1-200 | sed 's/^/    /'; } >> "$report"
