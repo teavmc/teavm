@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # teavmc: where does TeaVM's collector stall on AllocLoop? Same program, one thing changed per case.
+# The teavmc jobs build with the lastChunk fix in GC.java; the upstream jobs are the control.
 #
 # usage: gc-hang.sh <teavm-cli-all.jar> <teavm-source-dir> <out-dir>
 # env:   CC (default clang), RUN_LIMIT (seconds, default 60)

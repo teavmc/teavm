@@ -943,7 +943,7 @@ public final class GC {
                     lastRelocationBlock.start = object.toAddress().add(size);
                     lastRelocationBlock.count = 0;
                     object.classReference &= ~RuntimeObject.GC_MARKED;
-                    lastChunk = object;
+                    trackLastChunk(object.toAddress());
                 } else {
                     lastWasLocked = false;
 
@@ -962,6 +962,8 @@ public final class GC {
                     relocation.classBackup = object.classReference;
                     relocation.sizeBackup = object.size;
                     relocation.newAddress = relocationTarget;
+                    // teavmc: a moved object can end up last in the heap; heap growth appends after lastChunk
+                    trackLastChunk(relocationTarget);
                     countInCurrentRelocationBlock++;
                     relocations = relocations.add(Structure.sizeOf(Relocation.class));
 
@@ -989,16 +991,24 @@ public final class GC {
                 classRef &= ~RuntimeObject.GC_MARKED;
                 classRef |= RuntimeObject.GC_OLD_GENERATION;
                 object.classReference = classRef;
+                trackLastChunk(object.toAddress());
             } else {
                 lastRelocationBlock = Structure.add(RelocationBlock.class, lastRelocationBlock, 1);
                 lastRelocationBlock.start = object.toAddress();
                 lastRelocationBlock.count = 0;
                 lastRelocationBlock.end = lastRelocationBlock.start.add(size);
+                trackLastChunk(object.toAddress());
             }
             object = object.toAddress().add(size).toStructure();
         }
 
         GC.lastRelocationBlock = lastRelocationBlock;
+    }
+
+    private static void trackLastChunk(Address address) {
+        if (!address.isLessThan(lastChunk.toAddress())) {
+            lastChunk = address.toStructure();
+        }
     }
 
     private static boolean shouldRelocateObject(FreeChunk object) {
