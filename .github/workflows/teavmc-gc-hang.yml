@@ -41,7 +41,6 @@ jobs:
         run: |
           src=.
           [ -d upstream ] && src=upstream
-          [ "$RUNNER_OS" = Windows ] && export CC=gcc
           bash nogc-gc-hang/gc-hang.sh "$(ls $src/tools/cli/build/libs/cli-*-all.jar | head -1)" $src build/gc-hang
       - name: Summary
         if: always()

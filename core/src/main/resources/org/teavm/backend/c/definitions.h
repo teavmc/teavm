@@ -26,7 +26,11 @@
 
     #if defined(__MINGW32__) && !defined(_MSC_VER)
         /* mingw has no MSVC __assume intrinsic; map it onto the compiler's own */
-        #define __assume(x) __builtin_assume(x)
+        #ifdef __clang__
+            #define __assume(x) __builtin_assume(x)
+        #else
+            #define __assume(x) do { if (!(x)) __builtin_unreachable(); } while (0)
+        #endif
     #endif
 #elif defined(__GNUC__) || defined(__APPLE__)
     #undef TEAVM_UNIX

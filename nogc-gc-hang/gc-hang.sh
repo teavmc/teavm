@@ -12,7 +12,8 @@ out=$3
 CC=${CC:-clang}
 RUN_LIMIT=${RUN_LIMIT:-60}
 exe=""
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" ;; esac
+libs="-lm"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe"; libs="" ;; esac
 
 mkdir -p "$out/classes" "$out/services/META-INF/services"
 cp "$jar" "$out/cli.jar"
@@ -27,10 +28,10 @@ report=report.md
 echo "# AllocLoop, $(uname -s), $("$CC" --version | head -1), limit ${RUN_LIMIT}s" > "$report"
 
 build() { # <name> <min-heap> <max-heap> <C optimisation>
-    java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner nogcexp.AllocLoop -t c -d "$1" -O 2 \
+    java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner nogcexp.AllocLoop -t c -d "c-$1" -O 2 \
         --min-heap "$2" --max-heap "$3" -p classes cli.jar > "$1.teavm.log" 2>&1 \
         || { tail -30 "$1.teavm.log"; exit 1; }
-    "$CC" "$4" -g -fwrapv -w -o "$1$exe" "$1/all.c" -lm > "$1.cc.log" 2>&1 || { head -30 "$1.cc.log"; exit 1; }
+    "$CC" "$4" -g -fwrapv -w -o "$1$exe" "c-$1/all.c" $libs > "$1.cc.log" 2>&1 || { head -30 "$1.cc.log"; exit 1; }
 }
 
 run() { # <name> <rounds>
