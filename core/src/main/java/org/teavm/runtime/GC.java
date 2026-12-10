@@ -632,7 +632,9 @@ public final class GC {
         RuntimeBuffer prevBuffer = null;
         while (buffer != null) {
             var next = buffer.nextRef;
-            if ((buffer.classReference & RuntimeObject.GC_MARKED) == 0) {
+            // teavmc: was the raw GC_MARKED bit, which a minor collection does not set on live old objects;
+            // isMarked counts them as alive, as processReferences does.
+            if (!isMarked(buffer)) {
                 freeBufferContent(buffer);
             } else {
                 if (prevBuffer == null) {

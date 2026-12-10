@@ -74,4 +74,36 @@ if [ -z "$exe" ]; then
         echo "- asan: build failed: $(grep -m1 -i error asan.cc.log | cut -c1-200)" >> "$report"
     fi
 fi
+
+# Where a collection's pause goes (teavmc only; upstream stalls on these programs). TEAVM_GC_STATS is upstream's
+# own per-collection log: mark, sweep and defrag (compaction) times, and the bytes compaction moved.
+if grep -q teavm_gcVerifyFailed c-buf/memory.c; then
+    { echo; echo '## pause by phase (-DTEAVM_GC_STATS=1; times in ms, summed over the run)'; } >> "$report"
+    javac --release 21 -nowarn -d classes "$here/../nogc-experiment/src/nogcexp/AllocLoop.java" "$here/src/HeapStress.java"
+    for spec in "AllocLoop 200" "HeapStress 300" "BufferStress keep 2000"; do
+        set -- $spec
+        program=$1
+        shift
+        java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner "nogcexp.$program" -t c -d "c-s$program" -O 2 \
+            --min-heap 4 --max-heap 256 -p classes cli.jar > "s$program.teavm.log" 2>&1 \
+            || { echo "- $program: TeaVM failed" >> "$report"; continue; }
+        "$CC" -O2 -g -fwrapv -w -DTEAVM_GC_STATS=1 -o "s$program$exe" "c-s$program/all.c" $libs \
+            > "s$program.cc.log" 2>&1 || { echo "- $program: C build failed" >> "$report"; continue; }
+        timeout "$RUN_LIMIT" "./s$program$exe" "$@" > "s$program.stats.log" 2>&1 || true
+        awk -v name="$program $*" '
+            /Garbage collection \(full\)/ { full++ }
+            /Garbage collection \(young\)/ { young++ }
+            /Garbage collection/ { match($0, /took [0-9]+ ns/); t = substr($0, RSTART + 5, RLENGTH - 8) + 0;
+                total += t; if (t > max) max = t }
+            /Mark phase took/ { match($0, /took [0-9]+ ns/); mark += substr($0, RSTART + 5, RLENGTH - 8) }
+            /Sweep phase took/ { match($0, /took [0-9]+ ns/); sweep += substr($0, RSTART + 5, RLENGTH - 8) }
+            /Defrag phase took/ { match($0, /took [0-9]+ ns/); defrag += substr($0, RSTART + 5, RLENGTH - 8) }
+            /Blocks relocated/ { match($0, /total [0-9]+ bytes/); moved += substr($0, RSTART + 6, RLENGTH - 12) }
+            END { if (total == 0) total = 1;
+                printf "- %s: %d young + %d full collections, total %.1f, longest %.2f; mark %.1f (%d%%), sweep %.1f (%d%%), defrag %.1f (%d%%); compaction moved %.1f MB\n",
+                    name, young, full, total / 1e6, max / 1e6, mark / 1e6, 100 * mark / total, sweep / 1e6,
+                    100 * sweep / total, defrag / 1e6, 100 * defrag / total, moved / 1048576 }
+        ' "s$program.stats.log" >> "$report"
+    done
+fi
 cat "$report"

@@ -47,7 +47,11 @@ public final class BufferStress {
         long sum = 0;
         for (int r = 0; r < rounds; r++) {
             ByteBuffer buffer = ByteBuffer.allocateDirect(1 << 20);
-            buffer.put(r % 4096, (byte) r);
+            // one write per page: a C compiler may turn malloc plus zero-fill into calloc, which leaves
+            // untouched pages out of the process's memory and would hide a leak
+            for (int i = r % 4096; i < (1 << 20); i += 4096) {
+                buffer.put(i, (byte) r);
+            }
             sum += buffer.get(r % 4096);
             garbage(64 * 1024);
         }
