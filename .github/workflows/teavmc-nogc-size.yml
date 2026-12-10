@@ -1,0 +1,41 @@
+# teavmc: the no-GC experiment, step A (sizes of TeaVM C binaries and how much of them is the collector).
+# Runs only when started by hand, or on pushes to the experiment branch that touch the experiment.
+name: teavmc no-GC size (step A)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'experiment/no-gc'
+    paths:
+      - 'nogc-experiment/**'
+      - '.github/workflows/teavmc-nogc-size.yml'
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the TeaVM CLI
+        run: ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Measure
+        run: |
+          clang --version
+          bash nogc-experiment/measure.sh "$(ls tools/cli/build/libs/cli-*-all.jar | head -1)" build/nogc
+      - name: Summary
+        if: always()
+        run: '[ -f build/nogc/report.md ] && cat build/nogc/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nogc-step-a
+          path: |
+            build/nogc/report.md
+            build/nogc/*/*.symbols
+            build/nogc/*/*.top40
+            build/nogc/*/teavm.log
+            build/nogc/*/*.cc.log
