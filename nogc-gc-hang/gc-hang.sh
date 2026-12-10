@@ -60,7 +60,7 @@ if command -v gdb > /dev/null && [ -z "$exe" ] && grep -q '^- base, 200 rounds: 
     kill "$pid" || true
     # one endless sweep, or many short ones? count entries into sweep over 20 seconds
     ( sleep 20; sudo pkill -INT -x base ) &
-    sudo timeout -k 5 90 gdb -batch -ex 'break meth_otr_GC_sweep' -ex 'ignore 1 1000000000' -ex 'dprintf meth_otr_GC_resizeHeapConsistent,"resize to %ld from %ld\\n",teavm_local_1,teavm_gc_availableBytes' -ex run -ex 'info breakpoints' -ex 'x/4wx teavm_local_1' -ex 'p teavm_gc_heapAddress' -ex 'p teavm_gc_availableBytes' \
+    sudo timeout -k 5 90 gdb -batch -ex 'break meth_otr_GC_sweep' -ex 'ignore 1 1000000000' -ex 'dprintf meth_otr_GC_resizeHeapConsistent,"resize to %ld from %ld\n",teavm_local_1,teavm_gc_availableBytes' -ex run -ex 'info breakpoints' -ex 'x/4wx teavm_local_1' -ex 'p teavm_gc_heapAddress' -ex 'p teavm_gc_availableBytes' \
         --args ./base 200 > count.txt 2>&1 || true
     wait
     { echo; echo '## sweep entries in 20 s of the stalled run (under gdb)'; grep -E 'already hit|SIGINT|^#0|^resize|^0x7|^\$' count.txt | cut -c1-200 | sed 's/^/    /'; } >> "$report"
