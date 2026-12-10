@@ -235,7 +235,12 @@ for program in NoAlloc Hello AllocLoop; do
     if teavm_build "$program" "$dir" --gc none --min-heap 4 --max-heap 64 > "$dir/build.log" 2>&1; then
         echo "- $program: built; run: $(run_limited "$dir/$program$exe")" >> "$report"
     else
-        echo "- $program: refused or failed" >> "$report"
+        if grep -q "^java\.lang\.\|^Exception in" "$dir/teavm.log"; then
+            echo "- $program: COMPILER CRASHED" >> "$report"
+            grep -m3 -A3 "java\.lang\." "$dir/teavm.log" | sed "s/^/    /" >> "$report"
+        else
+            echo "- $program: refused" >> "$report"
+        fi
     fi
     grep 'no-GC' "$dir/teavm.log" | head -20 | sed 's/^/    /' >> "$report" || true
     echo >> "$report"
