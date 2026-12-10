@@ -55,4 +55,5 @@ jobs:
           path: |
             build/gc-hang/report.md
             build/gc-hang/stacks.txt
+            build/gc-hang/count.txt
             build/gc-hang/*.log
