@@ -21,11 +21,12 @@ Threads are proven possible on TeaVM's C backend. The ownership model (thread-ow
 - With the switch off: a real program's executable came out byte-identical to upstream's.
 - Verdict: **mixed**. It works, but the ownership model replaces it; kept as a record.
 
-### Without the collector: `--gc epsilon` and `--gc none` (`experiment/no-gc`), 2026-12-10
-- Built: `--gc epsilon` allocates and never collects. `--gc none` is a first slice of strict no-GC: the build fails, naming the call chain, when code reachable from `main` allocates, throws, catches or synchronizes. At run time it still behaves as epsilon.
+### Without the collector: `--gc epsilon` and `--gc none` (`experiment/no-gc`), 2026-12-10 and 11
+- Built: `--gc epsilon` allocates and never collects. `--gc none` is strict no-GC: the build fails, naming the call chain, when code reachable from `main` allocates, throws, catches or synchronizes; at run time there is no heap, no shadow-stack frames, no fibers, and a failed null, bounds, division or cast check stops the program with `fatal: <kind>` after flushing its output (Rust's `panic = abort`).
+- Strict size, same program, Windows x64, clang 20 `-O2`, sections collected, stripped: normal 95,232 bytes, epsilon 79,360 (-17%), none 49,664 (-48%); all three print the same result. Linux not yet re-measured after the last strict change. The collector, allocator, exception and fiber code is still linked though unused (it shows up in the size); unlinking it is the next step.
 - Size, stripped, Linux x86_64, clang `-O2`, normal to epsilon: a program that allocates nothing 101,632 to 85,024 bytes (-16%); hello world 195,824 to 179,184 (-8.5%); an allocation loop 217,696 to 196,960 (-9.5%). The collector is a fixed cost of about 15 KB of code.
 - Speed, allocation loop at 20 rounds: 48 ms normal, 28 ms epsilon. Epsilon holds memory until exit: past the maximum heap it stops with a message.
-- Not measured: C, Rust or Zig on the same programs, and strict no-GC without exceptions and stack frames.
+- Not measured: C, Rust or Zig on the same programs.
 - Verdict against TeaVM's normal mode: **mixed** (smaller and faster, only for programs whose allocations fit in memory).
 
 ### TeaVM's collector: three memory bugs in upstream 0.17.1, fixed on `experiment/no-gc`, 2026-12-10 and 11
