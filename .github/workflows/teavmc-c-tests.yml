@@ -1,7 +1,12 @@
 # teavmc: TeaVM's own test suite on the C backend only (as upstream's CI runs it), for a change to the C generator
-# or runtime. Started by hand; "ref" runs another commit with this workflow, so a baseline can be measured too.
+# or runtime. Started by hand, and once when this file changes (which also registers it with GitHub); "ref" runs another commit with this workflow, so a baseline can be measured too.
 name: teavmc C tests
 on:
+  push:
+    branches:
+      - 'experiment/no-gc'
+    paths:
+      - '.github/workflows/teavmc-c-tests.yml'
   workflow_dispatch:
     inputs:
       ref:
