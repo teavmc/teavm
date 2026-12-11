@@ -417,7 +417,7 @@ public class ClassGenerator {
             return;
         }
         boolean isStatic = method.hasModifier(ElementModifier.STATIC);
-        headerWriter.print("extern ");
+        headerWriter.print(CodeGenerator.isLibraryExport(method) ? "extern TEAVM_EXPORT " : "extern ");
         CodeGenerator.generateMethodSignature(headerWriter, context.getNames(), method.getReference(), isStatic, false);
         headerWriter.println(";");
     }

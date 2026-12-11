@@ -1357,7 +1357,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         ClassGenerationContext classContext = new ClassGenerationContext(context, includes, writer.fragment(),
                 null, null);
 
-        writer.println("int " + mainFunctionName + "(int argc, char** argv) {").indent();
+        // teavmc: a library's entry function (-e name) is exported like its @Export functions
+        var export = controller.getEntryPointName() != null ? "TEAVM_EXPORT " : "";
+        writer.println(export + "int " + mainFunctionName + "(int argc, char** argv) {").indent();
 
         writer.println("teavm_beforeInit();");
         // teavmc strict no-GC: nothing allocates, so no heap is reserved

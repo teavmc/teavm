@@ -69,7 +69,7 @@ ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=30" -t "$VIDEO_SECON
     -pix_fmt yuv420p -g 60 "$out/test.mp4"
 
 echo "== libraries"
-lean="-ffunction-sections -fdata-sections -Wl,--gc-sections"
+lean="-fvisibility=hidden -ffunction-sections -fdata-sections -Wl,--gc-sections"
 teavm pipeline.Pipeline "$out/teavmc" --gc none --min-heap 4 --max-heap 64 -e teavm_main
 "$CC" -O2 -fPIC -shared -w $lean -o "$out/pipeline_teavmc.$lib" "$out/teavmc/all.c" "${ffms[@]}" $ldl -lm
 "$CC" -O2 -std=c11 -fPIC -shared -Wall $lean -o "$out/pipeline_c.$lib" "$here/c/pipeline_c.c" "${ffms[@]}" $ldl

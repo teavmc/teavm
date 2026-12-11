@@ -22,8 +22,10 @@ import org.teavm.ast.RegularMethodNode;
 import org.teavm.ast.VariableNode;
 import org.teavm.backend.c.analyze.VolatileDefinitionFinder;
 import org.teavm.backend.lowlevel.generate.NameProvider;
+import org.teavm.interop.Export;
 import org.teavm.model.ElementModifier;
 import org.teavm.model.MethodDescriptor;
+import org.teavm.model.MethodReader;
 import org.teavm.model.MethodReference;
 import org.teavm.model.lowlevel.CallSiteDescriptor;
 
@@ -53,6 +55,9 @@ public class CodeGenerator {
     }
 
     public void generateMethod(RegularMethodNode methodNode) {
+        if (isLibraryExport(context.getClassSource().resolve(methodNode.getReference()))) {
+            writer.print("TEAVM_EXPORT ");
+        }
         generateMethodSignature(writer, names, methodNode.getReference(),
                 methodNode.getModifiers().contains(ElementModifier.STATIC), true);
 
@@ -74,6 +79,17 @@ public class CodeGenerator {
         visitor.setCallingMethod(methodNode.getReference());
         methodNode.getBody().acceptVisitor(visitor);
         return visitor;
+    }
+
+    /**
+     * teavmc: an {@code @Export} function of the program (TeaVM's own use {@code @Export} only to fix a C name) is
+     * marked for the linker, so a shared library exports only these and can drop the code nothing reaches. MSVC
+     * exports nothing unmarked; MinGW exports everything when nothing is marked; elsewhere build with
+     * {@code -fvisibility=hidden}.
+     */
+    public static boolean isLibraryExport(MethodReader method) {
+        return method != null && method.getAnnotations().get(Export.class.getName()) != null
+                && !method.getOwnerName().startsWith("org.teavm.");
     }
 
     public static void generateMethodSignature(CodeWriter writer, NameProvider names,

@@ -43,6 +43,16 @@
     #define TEAVM_APPLE 1
 #endif
 
+/* teavmc: marks @Export functions and a library's entry function; build a library with -fvisibility=hidden (not
+   needed on Windows) and the linker keeps only these and what they reach. */
+#if TEAVM_WINDOWS
+    #define TEAVM_EXPORT __declspec(dllexport)
+#elif defined(__GNUC__)
+    #define TEAVM_EXPORT __attribute__((visibility("default")))
+#else
+    #define TEAVM_EXPORT
+#endif
+
 #ifdef __PSP__
     #undef TEAVM_UNIX
     #define TEAVM_UNIX 0
