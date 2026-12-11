@@ -1,7 +1,11 @@
-# teavmc: direct buffers under the collector (U8), on our branch and on plain upstream.
+# teavmc: direct buffers under the collector (U8), on our branch and on upstream master (fixed there by 6e853f333).
 name: teavmc GC buffers
 on:
   workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream commit (full 40-character SHA)"
+        default: "d65d6714f5950c115a06a9693c441a3f327741de"
   push:
     branches:
       - 'experiment/no-gc'
@@ -16,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        source: [teavmc, upstream-0.17.1]
+        source: [teavmc, upstream-master]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -25,10 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.source == 'upstream-0.17.1'
+        if: matrix.source == 'upstream-master'
         with:
           repository: konsoletyper/teavm
-          ref: '0.17.1'
+          ref: ${{ inputs.upstream_ref || 'd65d6714f5950c115a06a9693c441a3f327741de' }}
           path: upstream
       - uses: actions/setup-java@v4
         with:

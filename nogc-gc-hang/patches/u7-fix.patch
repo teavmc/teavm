@@ -1,0 +1,66 @@
+Subject: [PATCH] GC: keep lastChunk at the real end of the heap after
+ defragmentation
+
+calculateRelocationTargets recorded only objects that stayed in place, and
+putNewFreeChunks only free chunks. When a relocated object became the last
+one in the heap, lastChunk pointed below it, so the next heap growth put
+the new free chunk over live objects and left the end of the heap in no
+chunk. sweep then read a zero-sized chunk there and never advanced.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ core/src/main/java/org/teavm/runtime/GC.java | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/core/src/main/java/org/teavm/runtime/GC.java b/core/src/main/java/org/teavm/runtime/GC.java
+index 4f1e0e835..bad78b706 100644
+--- a/core/src/main/java/org/teavm/runtime/GC.java
++++ b/core/src/main/java/org/teavm/runtime/GC.java
+@@ -943,7 +943,7 @@ public final class GC {
+                     lastRelocationBlock.start = object.toAddress().add(size);
+                     lastRelocationBlock.count = 0;
+                     object.classReference &= ~RuntimeObject.GC_MARKED;
+-                    lastChunk = object;
++                    trackLastChunk(object.toAddress());
+                 } else {
+                     lastWasLocked = false;
+ 
+@@ -962,6 +962,8 @@ public final class GC {
+                     relocation.classBackup = object.classReference;
+                     relocation.sizeBackup = object.size;
+                     relocation.newAddress = relocationTarget;
++                    // teavmc: a moved object can end up last in the heap; heap growth appends after lastChunk
++                    trackLastChunk(relocationTarget);
+                     countInCurrentRelocationBlock++;
+                     relocations = relocations.add(Structure.sizeOf(Relocation.class));
+ 
+@@ -989,11 +991,13 @@ public final class GC {
+                 classRef &= ~RuntimeObject.GC_MARKED;
+                 classRef |= RuntimeObject.GC_OLD_GENERATION;
+                 object.classReference = classRef;
++                trackLastChunk(object.toAddress());
+             } else {
+                 lastRelocationBlock = Structure.add(RelocationBlock.class, lastRelocationBlock, 1);
+                 lastRelocationBlock.start = object.toAddress();
+                 lastRelocationBlock.count = 0;
+                 lastRelocationBlock.end = lastRelocationBlock.start.add(size);
++                trackLastChunk(object.toAddress());
+             }
+             object = object.toAddress().add(size).toStructure();
+         }
+@@ -1001,6 +1005,12 @@ public final class GC {
+         GC.lastRelocationBlock = lastRelocationBlock;
+     }
+ 
++    private static void trackLastChunk(Address address) {
++        if (!address.isLessThan(lastChunk.toAddress())) {
++            lastChunk = address.toStructure();
++        }
++    }
++
+     private static boolean shouldRelocateObject(FreeChunk object) {
+         return (object.classReference & RuntimeObject.GC_MARKED) == 0
+                 && (isFullGC || (object.classReference & RuntimeObject.GC_OLD_GENERATION) == 0);
+-- 
+2.45.0.windows.1
+

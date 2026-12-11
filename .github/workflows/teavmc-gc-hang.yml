@@ -1,7 +1,12 @@
-# teavmc: isolates the collector stall found by the no-GC experiment, on our branch and on plain upstream.
+# teavmc: the collector stall (U7) and the heap-shrink bug (U9), on our branch and on upstream master.
+# upstream-master: plain; -u7: with our U7 fix and the heap verifier; -u7-u9: also with our U9 fix.
 name: teavmc GC stall
 on:
   workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream commit (full 40-character SHA)"
+        default: "d65d6714f5950c115a06a9693c441a3f327741de"
   push:
     branches:
       - 'experiment/no-gc'
@@ -15,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        source: [teavmc, upstream-0.17.1]
+        source: [teavmc, upstream-master, upstream-master-u7, upstream-master-u7-u9]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -24,11 +29,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.source == 'upstream-0.17.1'
+        if: startsWith(matrix.source, 'upstream')
         with:
           repository: konsoletyper/teavm
-          ref: '0.17.1'
+          ref: ${{ inputs.upstream_ref || 'd65d6714f5950c115a06a9693c441a3f327741de' }}
           path: upstream
+      - name: Apply our patches to upstream
+        if: startsWith(matrix.source, 'upstream-master-u7')
+        run: |
+          p=$PWD/nogc-gc-hang/patches
+          cd upstream
+          # to the index, then out to the files, with carriage returns dropped: works whatever line endings the checkouts used
+          patches="u7-fix verifier verifier-c-for-master"
+          if [ "${{ matrix.source }}" = upstream-master-u7-u9 ]; then patches="$patches u9-fix"; fi
+          for x in $patches; do tr -d '\r' < $p/$x.patch | git apply --cached; done
+          git checkout -- core
+          git diff --cached --stat
       - uses: actions/setup-java@v4
         with:
           java-version: 25

@@ -1,0 +1,36 @@
+diff --git a/core/src/main/resources/org/teavm/backend/c/memory.c b/core/src/main/resources/org/teavm/backend/c/memory.c
+index f921f42..8ad9cb7 100644
+--- a/core/src/main/resources/org/teavm/backend/c/memory.c
++++ b/core/src/main/resources/org/teavm/backend/c/memory.c
+@@ -285,3 +285,18 @@ void teavm_virtualUncommit(void* addr, int64_t size) {
+     // No-op for PSP
+ }
+ #endif
++
++// teavmc: heap verification after every collection, compiled in with -DTEAVM_GC_VERIFY=1.
++#ifndef TEAVM_GC_VERIFY
++    #define TEAVM_GC_VERIFY 0
++#endif
++#include <inttypes.h>
++int32_t teavm_gcVerifyEnabled() {
++    return TEAVM_GC_VERIFY;
++}
++void teavm_gcVerifyFailed(int32_t check, int64_t offset, int64_t heapSize) {
++    fprintf(stderr, "heap verification failed: check %" PRId32 " at offset %" PRId64 " of %" PRId64 "\n",
++            check, offset, heapSize);
++    fflush(stderr);
++    abort();
++}
+diff --git a/core/src/main/resources/org/teavm/backend/c/memory.h b/core/src/main/resources/org/teavm/backend/c/memory.h
+index 55ca44e..206632c 100644
+--- a/core/src/main/resources/org/teavm/backend/c/memory.h
++++ b/core/src/main/resources/org/teavm/backend/c/memory.h
+@@ -17,4 +17,6 @@ extern void teavm_initHeap(int64_t minHeap, int64_t maxHeap);
+ extern void teavm_gc_resizeHeap(int64_t newSize);
+ 
+ extern void teavm_registerStaticGcRoots(void***, int);
+-extern void teavm_initStaticGcRoots();
+\ No newline at end of file
++extern void teavm_initStaticGcRoots();
++extern int32_t teavm_gcVerifyEnabled();
++extern void teavm_gcVerifyFailed(int32_t check, int64_t offset, int64_t heapSize);

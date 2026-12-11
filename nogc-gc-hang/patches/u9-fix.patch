@@ -1,0 +1,50 @@
+Subject: [PATCH] GC: do not remove the last free chunk when shrinking the heap
+
+When the heap shrank to the offset of a free last chunk, the code dropped
+the last entry of the free list, which need not be that chunk, and left
+lastChunk at the new end of the heap. Found by the heap verification.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ core/src/main/java/org/teavm/runtime/GC.java | 22 +++++++++-----------
+ 1 file changed, 10 insertions(+), 12 deletions(-)
+
+diff --git a/core/src/main/java/org/teavm/runtime/GC.java b/core/src/main/java/org/teavm/runtime/GC.java
+index 638263547..24ebc6404 100644
+--- a/core/src/main/java/org/teavm/runtime/GC.java
++++ b/core/src/main/java/org/teavm/runtime/GC.java
+@@ -1576,21 +1576,19 @@ public final class GC {
+                 totalChunks++;
+             }
+         } else if (canShrinkHeap()) {
+-            long minimumSize = lastChunk.toAddress().toLong() - heapAddress().toLong();
+-            if (lastChunk.classReference != 0) {
+-                minimumSize += objectSize(lastChunk);
+-            }
++            // teavmc: a free last chunk is trimmed, never removed. Removing it dropped the last free-list entry,
++            // which need not be this chunk, and left lastChunk at the new end of the heap.
++            long lastOffset = lastChunk.toAddress().toLong() - heapAddress().toLong();
++            boolean lastFree = lastChunk.classReference == 0;
++            long minimumSize = lastOffset + (lastFree ? MIN_CHUNK_SIZE : objectSize(lastChunk));
+             if (newSize < minimumSize) {
+                 newSize = minimumSize;
+-                if (newSize == oldSize) {
+-                    return;
+-                }
+             }
+-            if (newSize == minimumSize) {
+-                freeChunks--;
+-                totalChunks--;
+-            } else {
+-                lastChunk.size -= (int) (oldSize - newSize);
++            if (newSize >= oldSize) {
++                return;
++            }
++            if (lastFree) {
++                lastChunk.size = (int) (newSize - lastOffset);
+             }
+             resizeHeap(newSize);
+ 
+-- 
+2.45.0.windows.1
+
