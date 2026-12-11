@@ -1370,6 +1370,11 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
             if (className.equals(GC.class.getName())) {
                 continue;
             }
+            // teavmc strict no-GC: the runtime's own initializers serve the collector, fibers and exceptions, and
+            // some allocate (EventQueue), which cannot work without a heap. User classes are covered by the check.
+            if (noAllocation && className.startsWith("org.teavm.runtime.")) {
+                continue;
+            }
             ClassReader cls = classes.get(className);
             if (!characteristics.isStaticInit(cls.getName()) && !characteristics.isStructure(cls.getName())
                     && !characteristics.isReflectionSpecial(cls.getName())) {

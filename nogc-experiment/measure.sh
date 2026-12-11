@@ -239,6 +239,9 @@ for program in NoAlloc NullAbort Hello AllocLoop; do
             echo
             echo "    Symbol sizes by category:"
             attribute "$bin" | sed 's/^/        /'
+            echo
+            echo "    The generated main:"
+            sed -n '/^int main(/,/^}/p' "$dir/c/main.c" | cut -c1-160 | sed 's/^/        /'
         } >> "$report"
     else
         if grep -q "^java\.lang\.\|^Exception in" "$dir/teavm.log"; then
