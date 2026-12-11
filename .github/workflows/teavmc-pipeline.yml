@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - 'experiment/no-gc'
+      - 'work/**'
     paths:
       - 'decode-pipeline/**'
       - '.github/workflows/teavmc-pipeline.yml'
