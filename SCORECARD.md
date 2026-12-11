@@ -67,6 +67,11 @@ Next, in order: follow upstream master, which has C-backend fixes made since 0.1
 - TeaVM's C code writes Java `int` arithmetic as signed C arithmetic, which is undefined behaviour; clang `-O2` miscompiled a linear-congruential loop into wrong results (no threads involved). `-fwrapv` fixes it; a generator fix is the proper cure. Offered upstream separately.
 - Verdict against C: **losing until fixed** (C programmers know the rule; generated code must not break it).
 
+### Following upstream TeaVM (the health number), 2026-12-11
+- `experiment/no-gc` now follows upstream master: merged `d65d6714f` (2026-12-09), 88 commits past the 0.17.1 release it was built on, including the collector fixes made upstream since. Files this fork never changed take master's version, so the 0.17.1 release branch's backports and release-only reverts are not carried.
+- This fork's whole difference from upstream master in the compiler, runtime, class library, interop, tools and tests: 28 files, 1,824 lines added and 119 removed. The rest of the difference is this fork's own folders (`kernel-yuv/`, `nogc-*/`, workflows) and documents.
+- After the merge, TeaVM's own test suite on the C backend: 17,759 tests, 0 failures (GitHub's Linux runner); every teavmc workflow passed (sizes, collector stall and buffers, the kernel audit, 228 runs identical).
+
 ### gcc 15 and 16 miscompile a CRC table loop (a GCC bug, not TeaVM's), 2026-12-11
 - At `-O2` and `-Os`, gcc 15's new CRC-loop pass rewrites the bit-by-bit CRC-32 table loop of `java.util.zip` (TeaVM's jzlib) into an endless loop, and the code after it is then deleted: the zip tests crash at start. A 30-line C program without TeaVM shows the same. GCC bug 127964, fixed on GCC master on 2026-12-04 and in no release yet. PlantUML's author reported it to TeaVM a month earlier (#1344). Workaround: `-fno-optimize-crc` with gcc 15 and later; clang has no such pass.
 - Verdict: not about TeaVM. The C compiler is part of what a teavmc program ships with, and a new compiler pass is caught only by a test suite compiled at `-O2`; TeaVM's own runs at `-O0`.
