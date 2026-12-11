@@ -197,6 +197,21 @@ public class TPrintStream extends TFilterOutputStream implements Appendable {
         printSB();
     }
 
+    public void print(float f) {
+        sb.append(f);
+        printSB();
+    }
+
+    public void print(boolean b) {
+        sb.append(b);
+        printSB();
+    }
+
+    public void println(char[] s) {
+        print(s);
+        print('\n');
+    }
+
     public void print(String s) {
         sb.append(s);
         printSB();
