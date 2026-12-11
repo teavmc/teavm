@@ -228,6 +228,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private boolean heapDump;
     private boolean epsilonGC;
     private boolean noAllocation;
+    private NoAllocationDependencyListener noAllocationCheck;
     private String entryPoint;
     private boolean obfuscated;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
@@ -317,9 +318,18 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         var listeners = new ArrayList<DependencyListener>(Arrays.asList(new CDependencyListener(),
                 exportDependencyListener, new InteropDependencyListener(), new WeakReferenceDependencyListener()));
         if (noAllocation) {
-            listeners.add(new NoAllocationDependencyListener(() -> entryPoint));
+            noAllocationCheck = new NoAllocationDependencyListener(() -> entryPoint);
+            listeners.add(noAllocationCheck);
         }
         return listeners;
+    }
+
+    @Override
+    public boolean filterClassInitializer(String initializer) {
+        // teavmc strict no-GC: TeaVM runs every eager static initializer from the entry class's initializer, and
+        // the C target links classes (String, Thread) whose initializers allocate. Run only the initializers the
+        // no-GC check walked: reachable from main and proven free of allocation. Nothing else is ever used.
+        return !noAllocation || noAllocationCheck != null && noAllocationCheck.isCheckedInitializer(initializer);
     }
 
     @Override

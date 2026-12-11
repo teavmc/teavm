@@ -80,6 +80,14 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
         }
     }
 
+    /**
+     * Whether the static initializer of the class was walked by this check, so it is reachable from {@code main}
+     * and free of allocation (when the build did not fail).
+     */
+    public boolean isCheckedInitializer(String className) {
+        return parents.containsKey(new MethodReference(className, "<clinit>", ValueType.VOID));
+    }
+
     private void enqueue(MethodReference method, MethodReference parent) {
         if (!method.getClassName().startsWith(RUNTIME_PACKAGE) && !parents.containsKey(method)) {
             parents.put(method, parent);

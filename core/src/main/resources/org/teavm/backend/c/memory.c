@@ -299,6 +299,7 @@ void teavm_noGcAbort(int32_t kind) {
     static const char* names[] = {
         "ClassCastException", "NullPointerException", "ArrayIndexOutOfBoundsException", "ArithmeticException"
     };
+    fflush(NULL); // abort() does not flush: keep what the program already printed
     fputs("fatal: ", stderr);
     fputs(kind >= 0 && kind < 4 ? names[kind] : "failed check", stderr);
     fputs(" (no-GC mode stops the program on a failed check)\n", stderr);

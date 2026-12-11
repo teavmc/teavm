@@ -28,9 +28,13 @@ Threads are proven possible on TeaVM's C backend. The ownership model (thread-ow
 - Not measured: C, Rust or Zig on the same programs, and strict no-GC without exceptions and stack frames.
 - Verdict against TeaVM's normal mode: **mixed** (smaller and faster, only for programs whose allocations fit in memory).
 
-### TeaVM's collector stalls on an allocation loop (upstream 0.17.1), 2026-12-10
-- 100,000 linked nodes built and dropped per round: 80 rounds take 130 to 300 ms, 200 rounds do not finish in 60 s. Linux and Windows, also at `-O0` and with a 256 MB maximum heap. With minimum heap equal to maximum (64 MB) 200 rounds take under 200 ms. The cause is not yet known; not yet reported upstream.
-- Verdict against C and Rust: **losing** until fixed.
+### TeaVM's collector: three memory bugs in upstream 0.17.1, fixed on `experiment/no-gc`, 2026-12-10 and 11
+- **Heap growth after compaction:** `lastChunk` was left below objects that compaction had moved, so the next heap growth placed free space over live objects and `sweep` looped on a zero-sized chunk. Seen as a stall: 100,000 linked nodes built and dropped per round, 200 rounds never finished in 60 s (Linux and Windows, also at `-O0`). Fixed: 200 rounds in about 0.4 to 0.6 s with the correct checksum.
+- **Heap shrink:** the shrink removed the last free-list entry even when it was not the chunk at the end of the heap. Found in under a second by a heap verifier that now runs after every collection in debug builds (`-DTEAVM_GC_VERIFY=1`).
+- **Direct buffers:** the native memory of a dead `ByteBuffer.allocateDirect` was never freed (a null check written the wrong way round): 2,000 buffers of 1 MiB peaked at 2,006 MB, 70 MB after the fix. Fixing only that check made minor collections free buffers still in use; a stress test and AddressSanitizer caught it, and the second half of the fix closes it.
+- Plain upstream 0.17.1, run alongside every time as the control, still shows all three. Recorded for upstream, not yet offered.
+- Pause by phase, measured with TeaVM's own statistics: compaction is about two thirds of collection time; the longest pause on these tests is 6 to 7 ms.
+- Verdict against C and Rust: **losing** for upstream TeaVM (memory corruption in the collector); on this branch **not measured** against them, and the collector has few users, so hardening goes on.
 
 ### Defined integer overflow
 - TeaVM's C code writes Java `int` arithmetic as signed C arithmetic, which is undefined behaviour; clang `-O2` miscompiled a linear-congruential loop into wrong results (no threads involved). `-fwrapv` fixes it; a generator fix is the proper cure. Offered upstream separately.
