@@ -50,6 +50,8 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
     private static final int MAX_REPORTS = 20;
     private static final int MAX_CHAIN = 12;
     private static final String RUNTIME_PACKAGE = "org.teavm.runtime.";
+    private static final MethodReference STRING_FROM_CHARS = new MethodReference(String.class, "<init>",
+            char[].class, void.class);
 
     private final Supplier<String> entryPoint;
     private final Map<MethodReference, MethodReference> parents = new HashMap<>();
@@ -73,7 +75,12 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
             if (node != null) {
                 for (CallSite callSite : node.getCallSites()) {
                     for (CallGraphNode callee : callSite.getCalledMethods()) {
-                        enqueue(callee.getMethod(), method);
+                        // The dependency analyzer records every string literal as a call of String(char[]), for
+                        // the backends that build literals at run time. The C backend builds them as static data,
+                        // and a real new String(chars) is reported by its own "new".
+                        if (!callee.getMethod().equals(STRING_FROM_CHARS)) {
+                            enqueue(callee.getMethod(), method);
+                        }
                     }
                 }
             }

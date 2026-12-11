@@ -21,5 +21,8 @@ extern void teavm_initStaticGcRoots();
 extern void teavm_epsilonOutOfMemory();
 extern void teavm_noGcAbort(int32_t kind);
 extern void* teavm_noGcAllocation();
+extern void teavm_noGcWriteString(void* string, int32_t newline);
+extern void teavm_noGcWriteChar(int32_t c, int32_t newline);
+extern void teavm_noGcWriteLong(int64_t value, int32_t newline);
 extern int32_t teavm_gcVerifyEnabled();
 extern void teavm_gcVerifyFailed(int32_t check, int64_t offset, int64_t heapSize);

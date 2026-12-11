@@ -15,6 +15,7 @@
  */
 package org.teavm.runtime;
 
+import org.teavm.interop.Address;
 import org.teavm.interop.Import;
 import org.teavm.interop.Unmanaged;
 
@@ -36,4 +37,61 @@ public final class NoGC {
 
     @Import(name = "teavm_noGcAbort")
     public static native void abort(int kind);
+
+    // System.out and System.err without a heap. NoGCTransformer turns a call such as System.out.println(String)
+    // into a call of the method below with the same name and descriptor. They write what PrintStream writes, through
+    // the same C function (both streams go to standard output in TeaVM's C backend), without building a string.
+
+    public static void print(String s) {
+        writeString(Address.ofObject(s), 0);
+    }
+
+    public static void println(String s) {
+        writeString(Address.ofObject(s), 1);
+    }
+
+    public static void print(char c) {
+        writeChar(c, 0);
+    }
+
+    public static void println(char c) {
+        writeChar(c, 1);
+    }
+
+    public static void print(int i) {
+        writeLong(i, 0);
+    }
+
+    public static void println(int i) {
+        writeLong(i, 1);
+    }
+
+    public static void print(long l) {
+        writeLong(l, 0);
+    }
+
+    public static void println(long l) {
+        writeLong(l, 1);
+    }
+
+    public static void print(boolean b) {
+        writeString(Address.ofObject(b ? "true" : "false"), 0);
+    }
+
+    public static void println(boolean b) {
+        writeString(Address.ofObject(b ? "true" : "false"), 1);
+    }
+
+    public static void println() {
+        writeChar('\n', 0);
+    }
+
+    @Import(name = "teavm_noGcWriteString")
+    private static native void writeString(Address string, int newline);
+
+    @Import(name = "teavm_noGcWriteChar")
+    private static native void writeChar(char c, int newline);
+
+    @Import(name = "teavm_noGcWriteLong")
+    private static native void writeLong(long value, int newline);
 }

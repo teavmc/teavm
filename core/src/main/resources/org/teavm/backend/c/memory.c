@@ -314,6 +314,66 @@ void* teavm_noGcAllocation() {
     teavm_noGcAbort(5);
     return NULL;
 }
+
+// teavmc strict no-GC: System.out and System.err print calls (NoGC.print*). They write the code points that
+// PrintStream's UTF-8 encoder and teavm_logchar would write, through the same teavm_logCodePoint, from the string's
+// own characters: nothing is allocated, not even with malloc.
+#include "core.h"
+#include "log.h"
+static void teavm_noGcWriteUnits(char16_t* chars, int32_t count) {
+    for (int32_t i = 0; i < count; ++i) {
+        int32_t c = chars[i];
+        if ((c & 0xF800) == 0xD800) {
+            if ((c & 0xFC00) == 0xD800 && i + 1 < count && (chars[i + 1] & 0xFC00) == 0xDC00) {
+                c = (((c & 0x3FF) << 10) | (chars[++i] & 0x3FF)) + 0x10000;
+            } else {
+                c = '?'; // PrintStream's encoder replaces a lone surrogate
+            }
+        }
+        teavm_logCodePoint(c);
+    }
+}
+
+void teavm_noGcWriteString(void* string, int32_t newline) {
+    if (string == NULL) {
+        char16_t text[4] = { 'n', 'u', 'l', 'l' };
+        teavm_noGcWriteUnits(text, 4);
+    } else {
+        TeaVM_Array* chars = ((TeaVM_String*) string)->characters;
+        teavm_noGcWriteUnits(TEAVM_ARRAY_DATA(chars, char16_t), chars->size);
+    }
+    if (newline) {
+        teavm_logCodePoint('\n');
+    }
+}
+
+void teavm_noGcWriteChar(int32_t c, int32_t newline) {
+    char16_t unit = (char16_t) c;
+    teavm_noGcWriteUnits(&unit, 1);
+    if (newline) {
+        teavm_logCodePoint('\n');
+    }
+}
+
+void teavm_noGcWriteLong(int64_t value, int32_t newline) {
+    // digits by hand: mingw's snprintf stays linked even when nothing calls this function
+    char digits[20];
+    int n = 0;
+    uint64_t rest = value < 0 ? (uint64_t) 0 - (uint64_t) value : (uint64_t) value;
+    do {
+        digits[n++] = (char) ('0' + rest % 10);
+        rest /= 10;
+    } while (rest != 0);
+    if (value < 0) {
+        teavm_logCodePoint('-');
+    }
+    while (n > 0) {
+        teavm_logCodePoint(digits[--n]);
+    }
+    if (newline) {
+        teavm_logCodePoint('\n');
+    }
+}
 #endif
 
 // teavmc: heap verification after every collection, compiled in with -DTEAVM_GC_VERIFY=1.
