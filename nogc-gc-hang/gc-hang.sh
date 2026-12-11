@@ -3,7 +3,7 @@
 # The teavmc jobs build with the lastChunk fix in GC.java; the upstream jobs are the control.
 #
 # usage: gc-hang.sh <teavm-cli-all.jar> <teavm-source-dir> <out-dir>
-# env:   CC (default clang), RUN_LIMIT (seconds, default 60)
+# env:   CC (default clang), RUN_LIMIT (seconds, default 60), EXTRA_CFLAGS (default -fwrapv; set empty for none)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,6 +12,7 @@ repo=$(cd "$2" && pwd)
 out=$3
 CC=${CC:-clang}
 RUN_LIMIT=${RUN_LIMIT:-60}
+EXTRA_CFLAGS=${EXTRA_CFLAGS--fwrapv}
 exe=""
 libs="-lm"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe"; libs="" ;; esac
@@ -26,13 +27,13 @@ done | grep -v '^\s*$' > "$out/services/META-INF/services/org.teavm.vm.spi.TeaVM
 cd "$out"
 javac --release 21 -nowarn -d classes "$here/../nogc-experiment/src/nogcexp/AllocLoop.java"
 report=report.md
-echo "# AllocLoop, $(uname -s), $("$CC" --version | head -1), limit ${RUN_LIMIT}s" > "$report"
+echo "# AllocLoop, $(uname -s), $("$CC" --version | head -1), extra flags: ${EXTRA_CFLAGS:-none}, limit ${RUN_LIMIT}s" > "$report"
 
 build() { # <name> <min-heap> <max-heap> <C optimisation>
     java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner nogcexp.AllocLoop -t c -d "c-$1" -O 2 \
         --min-heap "$2" --max-heap "$3" -p classes cli.jar > "$1.teavm.log" 2>&1 \
         || { tail -30 "$1.teavm.log"; exit 1; }
-    "$CC" "$4" -g -fwrapv -w -o "$1$exe" "c-$1/all.c" $libs > "$1.cc.log" 2>&1 || { head -30 "$1.cc.log"; exit 1; }
+    "$CC" "$4" -g $EXTRA_CFLAGS -w -o "$1$exe" "c-$1/all.c" $libs > "$1.cc.log" 2>&1 || { head -30 "$1.cc.log"; exit 1; }
 }
 
 run() { # <name> <rounds>
@@ -77,7 +78,7 @@ if grep -q teavm_gcVerifyFailed c-base/memory.c; then
         java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner "nogcexp.$program" -t c -d "c-v$program" -O 2 \
             --min-heap 4 --max-heap 256 -p classes cli.jar > "v$program.teavm.log" 2>&1 \
             || { tail -30 "v$program.teavm.log"; exit 1; }
-        "$CC" -O2 -g -fwrapv -w -DTEAVM_GC_VERIFY=1 -o "v$program$exe" "c-v$program/all.c" $libs \
+        "$CC" -O2 -g $EXTRA_CFLAGS -w -DTEAVM_GC_VERIFY=1 -o "v$program$exe" "c-v$program/all.c" $libs \
             > "v$program.cc.log" 2>&1 || { head -30 "v$program.cc.log"; exit 1; }
         run "v$program" 300
     done

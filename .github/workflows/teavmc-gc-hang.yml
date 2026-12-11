@@ -7,6 +7,18 @@ on:
       upstream_ref:
         description: "Upstream commit (full 40-character SHA)"
         default: "d65d6714f5950c115a06a9693c441a3f327741de"
+      os:
+        description: "Runners, a JSON list"
+        default: '["ubuntu-latest", "windows-latest"]'
+      sources:
+        description: "Variants, a JSON list"
+        default: '["teavmc", "upstream-master", "upstream-master-u7", "upstream-master-u7-u9"]'
+      cc:
+        description: "C compiler"
+        default: "clang"
+      extra_cflags:
+        description: "Extra C flags, or none"
+        default: "-fwrapv"
   push:
     branches:
       - 'experiment/no-gc'
@@ -19,8 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        source: [teavmc, upstream-master, upstream-master-u7, upstream-master-u7-u9]
+        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest"]') }}
+        source: ${{ fromJSON(inputs.sources || '["teavmc", "upstream-master", "upstream-master-u7", "upstream-master-u7-u9"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -58,7 +70,11 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gdb
       - name: Run
+        env:
+          CC: ${{ inputs.cc || 'clang' }}
+          EXTRA_CFLAGS: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_cflags || '-fwrapv' }}
         run: |
+          if [ "$EXTRA_CFLAGS" = none ]; then export EXTRA_CFLAGS=; fi
           src=.
           [ -d upstream ] && src=upstream
           bash nogc-gc-hang/gc-hang.sh "$(ls $src/tools/cli/build/libs/cli-*-all.jar | head -1)" $src build/gc-hang
