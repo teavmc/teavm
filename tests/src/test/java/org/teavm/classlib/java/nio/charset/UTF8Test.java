@@ -180,6 +180,54 @@ public class UTF8Test {
     }
 
     @Test
+    public void replaceLoneLowSurrogate() {
+        Charset charset = StandardCharsets.UTF_8;
+        ByteBuffer buffer = charset.encode("a\uDC00b");
+        byte[] result = new byte[buffer.remaining()];
+        buffer.get(result);
+        assertArrayEquals(new byte[] { 97, 63, 98 }, result);
+    }
+
+    @Test
+    public void loneLowSurrogate() {
+        Charset charset = StandardCharsets.UTF_8;
+        byte[] result = new byte[100];
+        CharBuffer input = CharBuffer.wrap("a\uDC00b");
+        ByteBuffer output = ByteBuffer.wrap(result);
+        CoderResult coderResult = charset.newEncoder().encode(input, output, true);
+        assertEquals(CoderResult.malformedForLength(1), coderResult);
+        assertEquals(1, input.position());
+        assertEquals(1, output.position());
+    }
+
+    @Test
+    public void replaceHighSurrogateAtEnd() {
+        Charset charset = StandardCharsets.UTF_8;
+        ByteBuffer buffer = charset.encode("a\uD800");
+        byte[] result = new byte[buffer.remaining()];
+        buffer.get(result);
+        assertArrayEquals(new byte[] { 97, 63 }, result);
+    }
+
+    @Test
+    public void encodeSurrogatePairAcrossBufferBoundary() {
+        Charset charset = StandardCharsets.UTF_8;
+        for (int prefix = 500; prefix < 530; ++prefix) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < prefix; ++i) {
+                sb.append('x');
+            }
+            sb.append("😀y");
+            ByteBuffer buffer = charset.encode(sb.toString());
+            byte[] result = new byte[buffer.remaining()];
+            buffer.get(result);
+            assertEquals(prefix + 5, result.length, "prefix " + prefix);
+            assertArrayEquals(new byte[] { -16, -97, -104, -128, 121 },
+                    Arrays.copyOfRange(result, prefix, prefix + 5), "prefix " + prefix);
+        }
+    }
+
+    @Test
     public void encodeSurrogate() {
         Charset charset = StandardCharsets.UTF_8;
         ByteBuffer buffer = charset.encode("a\uD800\uDC00b");

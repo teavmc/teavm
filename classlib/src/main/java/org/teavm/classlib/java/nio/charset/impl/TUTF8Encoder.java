@@ -54,6 +54,9 @@ public class TUTF8Encoder extends TBufferedEncoder {
                 outArray[outPos++] = (byte) (0x80 | (ch & 0x3F));
             } else if (Character.isHighSurrogate(ch)) {
                 if (inPos >= inSize) {
+                    // leave the high surrogate unread: it is completed by the next chunk, or at the end of the
+                    // input reported as malformed by encode()
+                    --inPos;
                     if (!controller.hasMoreInput()) {
                         result = TCoderResult.UNDERFLOW;
                     }
@@ -78,6 +81,9 @@ public class TUTF8Encoder extends TBufferedEncoder {
                 outArray[outPos++] = (byte) (0x80 | ((codePoint >> 6) & 0x3F));
                 outArray[outPos++] = (byte) (0x80 | (codePoint & 0x3F));
             } else {
+                // a low surrogate with no high one before it: malformed at its own position, so the replacement
+                // stands for it and not for the character after it
+                --inPos;
                 result = TCoderResult.malformedForLength(1);
                 break;
             }
