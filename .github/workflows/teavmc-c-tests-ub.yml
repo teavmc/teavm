@@ -51,6 +51,12 @@ jobs:
           if [ "${{ matrix.mode }}" = ubsan ]; then
             flags="-O2 ${{ inputs.extra_cflags }} -fno-omit-frame-pointer -fsanitize=signed-integer-overflow,shift,float-cast-overflow,integer-divide-by-zero -fno-sanitize-recover=all"
           fi
+          # gcc 15 and 16 compile some bit-by-bit CRC loops into endless loops at -O2 (GCC PR 127964, fixed on
+          # GCC master by r17-7187, in no release yet); jzlib's CRC table is one, so the zip tests crashed (U15).
+          if gcc -Q --help=optimizers 2> /dev/null | grep -q -- '-foptimize-crc'; then
+            flags="$flags -fno-optimize-crc"
+          fi
+          gcc --version | head -1
           printf '%s\n' 'export LC_ALL=C' "gcc -std=c11 -g $flags -lrt all.c -I custom-include -o run_test -lm" > tests/compile-c-teavmc-ub.sh
           chmod +x tests/compile-c-teavmc-ub.sh
           cat tests/compile-c-teavmc-ub.sh
