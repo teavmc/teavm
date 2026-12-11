@@ -1,0 +1,46 @@
+# teavmc: TeaVM's own test suite on the C backend only (as upstream's CI runs it), for a change to the C generator
+# or runtime. Started by hand; "ref" runs another commit with this workflow, so a baseline can be measured too.
+name: teavmc C tests
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, branch or tag to test (empty: the branch this runs on)'
+        required: false
+        default: ''
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests on the C backend
+        run: |
+          git log -1 --format='%h %s'
+          ./gradlew -Pteavm.tests.js=false -Pteavm.tests.wasm-gc=false -Pteavm.tests.c=true \
+            -Pteavm.tests.c.runWrapper=none "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" \
+            --continue test
+      - name: Summary
+        if: always()
+        run: |
+          for f in tests/build/test-results/test/*.xml; do
+            [ -f "$f" ] || continue
+            grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$f" | head -1
+          done | awk -F'"' '{ t += $2; s += $4; f += $6; e += $8 } END { printf "tests %d, skipped %d, failures %d, errors %d\n", t, s, f, e }' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -l '<failure\|<error' tests/build/test-results/test/*.xml 2> /dev/null | sed 's#.*/TEST-##; s#\.xml$##' \
+            | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c-test-results
+          path: |
+            failed-classes.txt
+            tests/build/test-results/test/*.xml

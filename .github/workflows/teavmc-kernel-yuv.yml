@@ -1,0 +1,45 @@
+# teavmc: the audit of the first real kernel (a video player's colour conversion) in C, Rust, teavmc strict no-GC,
+# plain TeaVM and the JVM. Runs only when started by hand, or on pushes to the experiment branch that touch it.
+name: teavmc kernel audit (YUV to BGRA)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'experiment/no-gc'
+    paths:
+      - 'kernel-yuv/**'
+      - '.github/workflows/teavmc-kernel-yuv.yml'
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the TeaVM CLI
+        run: ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg > /dev/null
+          clang --version | head -1; cargo --version; ffmpeg -version | head -1
+      - name: Audit
+        env:
+          THREADS: '4'
+          ROUNDS: '3'
+          SECONDS_EACH: '2'
+        run: bash kernel-yuv/run.sh "$(ls tools/cli/build/libs/cli-*-all.jar | head -1)" build/kernel-yuv
+      - name: Summary
+        if: always()
+        run: '[ -f build/kernel-yuv/report.md ] && cat build/kernel-yuv/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel-yuv-audit
+          path: |
+            build/kernel-yuv/report.md
+            build/kernel-yuv/runs.txt
+            build/kernel-yuv/teavm-*.log
