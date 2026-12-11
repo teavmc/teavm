@@ -28,7 +28,7 @@ public final class BitCount {
 
     public static void main(String[] args) {
         for (var hex : new String[] { "ffffffff", "ffff0000", "c0000000", "7fffffff" }) {
-            var value = Integer.parseUnsignedInt(hex, 16);
+            var value = (int) Long.parseLong(hex, 16);
             System.out.println("Integer.bitCount(0x" + hex + ") = " + Integer.bitCount(value));
         }
         var set = new BitSet();

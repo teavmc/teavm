@@ -41,11 +41,18 @@ for program in BitCount DoubleToString; do
     dir="$out/$program"
     mkdir -p "$dir"
     java -cp "$out/classes" "ubrepro.$program" > "$dir/jvm.out" 2>&1
-    java -Xmx1g -cp "$fixed" org.teavm.cli.TeaVMRunner "ubrepro.$program" -t c -d "$dir/c" -O 2 \
-        -p "$out/classes" "$fixed" > "$dir/teavm.log" 2>&1 \
-        || { echo "TeaVM failed for $program:"; tail -30 "$dir/teavm.log"; exit 1; }
     echo "## $program" >> "$report"
     echo >> "$report"
+    if ! java -Xmx1g -cp "$fixed" org.teavm.cli.TeaVMRunner "ubrepro.$program" -t c -d "$dir/c" -O 2 \
+            -p "$out/classes" "$fixed" > "$dir/teavm.log" 2>&1 || grep -q '^ERROR' "$dir/teavm.log"; then
+        echo "- TeaVM failed:" >> "$report"
+        echo '```' >> "$report"
+        grep -A3 '^ERROR' "$dir/teavm.log" | head -20 >> "$report"
+        echo '```' >> "$report"
+        echo >> "$report"
+        status=1
+        continue
+    fi
     for cc in gcc clang; do
         for opt in -O0 -O2; do
             bin="$dir/$program-$cc$opt"
