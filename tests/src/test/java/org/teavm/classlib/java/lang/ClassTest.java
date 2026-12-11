@@ -30,10 +30,9 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.teavm.classlib.support.Reflectable;
 import org.teavm.junit.AsyncEnabled;
-import org.teavm.junit.SkipPlatform;
 import org.teavm.junit.TeaVMTest;
-import org.teavm.junit.TestPlatform;
 
 @TeaVMTest
 public class ClassTest {
@@ -53,6 +52,11 @@ public class ClassTest {
         assertEquals("int[]", int[].class.getSimpleName());
         assertEquals("InnerClass", InnerClass.class.getSimpleName());
         assertEquals("", new Object() { }.getClass().getSimpleName());
+    }
+
+    @Test
+    public void packageNameEvaluated() {
+        assertEquals("java.lang", Object.class.getPackage().getName());
     }
 
     @Test
@@ -161,6 +165,44 @@ public class ClassTest {
         assertEquals(Object.class, cls.getSuperclass());
     }
 
+    @Test
+    public void classReachedAfterForNameIsCreatedByName() throws Exception {
+        // Class.forName is reached by dependency analysis before FoundByNameLate,
+        // which is only instantiated at the end of a chain of calls
+        var cls = Class.forName(foundByNameLateName());
+        var instance = cls.getDeclaredConstructor().newInstance();
+        assertEquals(FoundByNameLate.class, instance.getClass());
+        assertEquals("late", ((Supplier<?>) instance).get());
+        assertEquals("late", reachLate1().get());
+    }
+
+    private static String foundByNameLateName() {
+        return new StringBuilder("org.teavm.classlib.java.lang.ClassTest$").append("FoundByNameLate").toString();
+    }
+
+    private static Supplier<String> reachLate1() {
+        return reachLate2();
+    }
+
+    private static Supplier<String> reachLate2() {
+        return reachLate3();
+    }
+
+    private static Supplier<String> reachLate3() {
+        return new FoundByNameLate();
+    }
+
+    public static class FoundByNameLate implements Supplier<String> {
+        @Reflectable
+        public FoundByNameLate() {
+        }
+
+        @Override
+        public String get() {
+            return "late";
+        }
+    }
+
     private static class ClassReferredByConstantName implements Supplier<String> {
         @Override
         public String get() {
@@ -170,7 +212,6 @@ public class ClassTest {
 
     @Test
     @AsyncEnabled
-    @SkipPlatform(TestPlatform.C)
     public void instanceCreatedThroughReflectionAsync() throws Exception {
         Runnable instance = TestObjectAsync.class.newInstance();
         instance.run();
@@ -239,6 +280,18 @@ public class ClassTest {
         assertEquals(expectedCanonicalName, cls.getCanonicalName());
         assertEquals(expectedDeclaringClass, cls.getDeclaringClass());
         assertEquals(expectedEnclosingClass, cls.getEnclosingClass());
+    }
+
+    @Test
+    public void nameOfDeclaringClass() {
+        assertEquals("org.teavm.classlib.java.lang.ClassTest$DeclaringOuter",
+                DeclaringOuter.Nested.class.getDeclaringClass().getName());
+    }
+
+    @Test
+    public void nameOfEnclosingClass() {
+        assertEquals("org.teavm.classlib.java.lang.ClassTest$EnclosingOuter",
+                EnclosingOuter.Nested.class.getEnclosingClass().getName());
     }
 
     @Test
@@ -436,6 +489,16 @@ public class ClassTest {
         }
         
         public static class D {
+        }
+    }
+
+    static class DeclaringOuter {
+        static class Nested {
+        }
+    }
+
+    static class EnclosingOuter {
+        static class Nested {
         }
     }
 }

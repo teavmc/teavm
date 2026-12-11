@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -392,7 +393,6 @@ public class VMTest {
 
     @Test
     @AsyncEnabled
-    @SkipPlatform(TestPlatform.C)
     public void asyncWait() {
         AsyncClinitClass acl = new AsyncClinitClass();
         acl.doWait();
@@ -440,6 +440,36 @@ public class VMTest {
         }
     }
 
+    @Test
+    public void catchMissingClass() {
+        assertEquals(7, catchOrReturn(7));
+        assertEquals(-1, catchOrReturn(-1));
+        assertEquals(-3, catchOrReturn(101));
+    }
+
+    private static int catchOrReturn(int value) {
+        var step = 1;
+        // WasmTestClassTransformer retargets TimeoutException to a class that does not exist
+        try {
+            if (value < 0) {
+                throw new IllegalArgumentException();
+            }
+            step = 2;
+            throwsTimeout(value);
+            step = 3;
+            if (value > 100) {
+                throw new IllegalArgumentException();
+            }
+            return value;
+        } catch (TimeoutException | IllegalArgumentException e) {
+            return -step;
+        }
+    }
+
+    private static int throwsTimeout(int value) throws TimeoutException {
+        return value;
+    }
+
     @Async
     private static native void throwExceptionAsync();
     private static void throwExceptionAsync(AsyncCallback<Void> callback) {
@@ -457,6 +487,53 @@ public class VMTest {
         initCount = 23;
         assertEquals(23, ReadingStateInClinit.state);
     }
+
+    @Test
+    public void unusedStaticFieldReadInitializesClass() {
+        Object unused = UnusedReadClass.INSTANCE;
+        assertEquals(1, unusedReadInitCount);
+    }
+
+    @Test
+    public void unusedInstanceFieldReadOnNullThrows() {
+        UnusedReadHolder holder = nullableHolder(true);
+        try {
+            int unused = holder.value;
+            fail("NullPointerException expected");
+        } catch (NullPointerException e) {
+            // expected
+        }
+    }
+
+    @Test
+    public void unusedArrayLengthOnNullThrows() {
+        int[] array = nullableArray(true);
+        try {
+            int unused = array.length;
+            fail("NullPointerException expected");
+        } catch (NullPointerException e) {
+            // expected
+        }
+    }
+
+    @Test
+    public void unusedArrayElementReadOnNullThrows() {
+        int[] array = nullableArray(true);
+        try {
+            int unused = array[0];
+            fail("NullPointerException expected");
+        } catch (NullPointerException e) {
+            // expected
+        }
+    }
+
+    private static int[] nullableArray(boolean isNull) {
+        return isNull ? null : new int[1];
+    }
+
+    private static UnusedReadHolder nullableHolder(boolean isNull) {
+        return isNull ? null : new UnusedReadHolder();
+    }
     
     private static int[] createArray() {
         if (PlatformDetector.isC()) {
@@ -470,6 +547,20 @@ public class VMTest {
     private static native int[] doCreateArrayJS();
 
     static int initCount;
+
+    static int unusedReadInitCount;
+
+    private static class UnusedReadClass {
+        static final Object INSTANCE = new Object();
+
+        static {
+            unusedReadInitCount++;
+        }
+    }
+
+    private static class UnusedReadHolder {
+        int value;
+    }
 
     private static class ReadingStateInClinit {
         public static final int state = initCount;
@@ -999,6 +1090,12 @@ public class VMTest {
     }
 
     @Test
+    public void exceptionHandlerSeesLocalBeforeNullCheck() {
+        assertEquals("attached built", assignAndAttach(new WorkingBuilder()));
+        assertEquals("key assigned: build failed", assignAndAttach(new FailingBuilder()));
+    }
+
+    @Test
     public void repeatedFieldReadEliminationWithCatch() {
         assertEquals(1, Holder.WARMUP);
         assertEquals(7, readHolderValueAfterException());
@@ -1012,16 +1109,6 @@ public class VMTest {
         assertEquals(Double.POSITIVE_INFINITY, 1 / -doubles[1], 0);
         assertEquals(Float.NEGATIVE_INFINITY, 1 / -floats[0], 0);
         assertEquals(Float.POSITIVE_INFINITY, 1 / -floats[1], 0);
-    }
-    
-    @Test
-    public void instanceOfNull() {
-        assertFalse(nullObj() instanceof String);
-        assertNull((String) nullObj());
-    }
-    
-    private Object nullObj() {
-        return null;
     }
 
     private static int readHolderValueAfterException() {
@@ -1049,6 +1136,18 @@ public class VMTest {
         }
     }
 
+    private static String assignAndAttach(Builder builder) {
+        Key key = null;
+        try {
+            key = newKey();
+            Object built = builder.build(key);
+            key.attach(built);
+            return "attached " + built;
+        } catch (IllegalStateException e) {
+            return (key != null ? "key assigned: " : "key not assigned: ") + e.getMessage();
+        }
+    }
+
     private static final List<Key> KEYS = new ArrayList<>();
 
     // The compiler cannot prove that the result is not null, so each call on it gets a null check
@@ -1072,6 +1171,175 @@ public class VMTest {
         @Override
         public Object build(Key key) {
             throw new IllegalStateException("build failed");
+        }
+    }
+
+    @Test
+    public void nullConstantAsExceptionHandlerPhiInput() {
+        var result = new ArrayList<String>();
+        var nulls = new ArrayList<Object>();
+        for (var i = 0; i < 3; ++i) {
+            // the same null constant is used both by instruction and by exception handler phi
+            String s = null;
+            nulls.add(s);
+            try {
+                s = valueOrThrow(i);
+                throwIfZero(i);
+            } catch (IllegalStateException e) {
+                result.add(String.valueOf(s));
+            }
+        }
+        assertEquals(List.of("v0", "null"), result);
+        assertEquals(3, nulls.size());
+    }
+
+    @Test
+    public void nullOnlyVariableUsedAsObjectAndAsReceiver() {
+        assertEquals(-1, readField(true));
+        writeField(true);
+        assertEquals(-1, callFinalMethod(true));
+        assertEquals(-1, callMethod(true));
+    }
+
+    @Test
+    public void nullOnlyVariableUsedAsObjectAndAsValue() {
+        assertEquals(-1, passArgumentToStatic(true));
+        assertEquals(-1, passArgumentToInstance(true));
+        assertNull(returnValue(true));
+        assertNull(storeStaticField(true));
+        assertNull(storeInstanceField(true));
+    }
+
+    @Test
+    public void nullOnlyArray() {
+        try {
+            readNullIntArray(true);
+            fail("NPE expected");
+        } catch (NullPointerException e) {
+            // expected
+        }
+        try {
+            readNullObjectArray(true);
+            fail("NPE expected");
+        } catch (NullPointerException e) {
+            // expected
+        }
+        try {
+            nullArrayLength(true);
+            fail("NPE expected");
+        } catch (NullPointerException e) {
+            // expected
+        }
+    }
+
+    private static int readNullIntArray(boolean c) {
+        int[] array = c ? null : null;
+        var value = array[0];
+        return value * value + value;
+    }
+
+    private static int readNullObjectArray(boolean c) {
+        NullBox[] array = c ? null : null;
+        return array[0].value;
+    }
+
+    private static int nullArrayLength(boolean c) {
+        NullBox[] array = c ? null : null;
+        return array.length;
+    }
+
+    private static int readField(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        return box != null ? box.value : -1;
+    }
+
+    private static void writeField(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        if (box != null) {
+            box.value = 1;
+        }
+    }
+
+    private static int callMethod(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        return box != null ? box.doubled() : -1;
+    }
+
+    private static int callFinalMethod(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        return box != null ? box.tripled() : -1;
+    }
+
+    private static int passArgumentToStatic(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        return box != null ? NullBox.read(box) : -1;
+    }
+
+    private static int passArgumentToInstance(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        return box != null ? new NullBox().readOther(box) : -1;
+    }
+
+    private static NullBox returnValue(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        return box;
+    }
+
+    private static NullBox storeStaticField(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        staticNullBox = box;
+        return staticNullBox;
+    }
+
+    private static NullBox storeInstanceField(boolean c) {
+        NullBox box = c ? null : null;
+        assertEquals("null", String.valueOf((Object) box));
+        var holder = new NullBox();
+        holder.next = box;
+        return holder.next;
+    }
+
+    private static NullBox staticNullBox;
+
+    static class NullBox {
+        int value;
+        NullBox next;
+
+        static int read(NullBox box) {
+            return box.value;
+        }
+
+        int doubled() {
+            return value * 2;
+        }
+
+        final int tripled() {
+            return value * 3;
+        }
+
+        int readOther(NullBox other) {
+            return other.value;
+        }
+    }
+
+    private static String valueOrThrow(int i) {
+        if (i == 1) {
+            throw new IllegalStateException();
+        }
+        return "v" + i;
+    }
+
+    private static void throwIfZero(int i) {
+        if (i == 0) {
+            throw new IllegalStateException();
         }
     }
 

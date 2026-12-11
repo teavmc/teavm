@@ -52,6 +52,39 @@ public class FlowReconstructionTest {
     }
 
     @Test
+    public void nestedLoopsDiscoveredInInnerFirstOrder() {
+        // Loops are nested three deep: loop 0 contains loop 1, which contains loop 3. Loop 3 is reached
+        // from loop 1's body, while block 4 branches back to both 1 and 3, so the loop that block 4
+        // belongs to is found below another one. Every loop that contains block 4 must be reported
+        // for it, otherwise the branches to 1 and 3 have no enclosing loop to break to.
+        var program = buildProgram(new int[][] {
+                { 1, 2 },
+                { 3 },
+                null,
+                { 0, 4 },
+                { 1, 3 },
+        });
+        assertFlow(
+                program,
+                """
+                block_2: block
+                  loop_0: loop
+                    0: br 1 block_2
+                    loop_1: loop
+                      1: br 3
+                      loop_3: loop
+                        3: br loop_0 4
+                        4: br loop_1 loop_3
+                      end
+                    end
+                  end
+                end
+                2: terminate
+                """.stripIndent()
+        );
+    }
+
+    @Test
     public void simpleIfThenElse() {
         var program = buildProgram(new int[][] {
                 { 1, 2 },
@@ -1119,9 +1152,9 @@ public class FlowReconstructionTest {
                 program,
                 """
                 0: br 1
-                block_8: block
-                  block_2: block
-                    1: br block_2 3
+                block_2: block
+                  1: br block_2 3
+                  block_8: block
                     block_5: block
                       loop_3: loop
                         block_6: block
@@ -1137,9 +1170,9 @@ public class FlowReconstructionTest {
                     end
                     5: br block_2
                   end
-                  2: terminate
+                  8: terminate
                 end
-                8: terminate
+                2: terminate
                 """.stripIndent()
         );
     }
@@ -1360,6 +1393,7 @@ public class FlowReconstructionTest {
 
     // Loop preheader 3 (as inserted by LICM) is not covered by try/catch which covers both code before loop
     // and the loop itself. Entering nested try/catch at 8 must not be treated as leaving the outer try/catch.
+    // The preheader stays outside of the try/catch: block_5 is not wrapped in it as a whole.
     @Test
     public void loopWithNestedTryCatchAndPreheaderOutsideTry() {
         var program = buildProgram(new int[][] {
@@ -1373,30 +1407,140 @@ public class FlowReconstructionTest {
                 """
                 0: br 1
                 block_9: block
-                  try
-                    block_5: block
-                      try
-                        1: br 2 block_5
-                        2: br 3
-                      catch null block_9
-                      3: br 4
-                      try
-                        block_7: block
-                          loop_4: loop
-                            4: br 6 block_7
-                            6: br 8
-                            try
-                              8: br loop_4
-                            catch java.lang.Exception block_9
-                          end
+                  block_5: block
+                    try
+                      1: br 2 block_5
+                      2: br 3
+                    catch null block_9
+                    3: br 4
+                    try
+                      block_7: block
+                        loop_4: loop
+                          4: br 6 block_7
+                          6: br 8
+                          try
+                            8: br loop_4
+                          catch java.lang.Exception block_9
                         end
-                        7: br block_5
-                      catch null block_9
-                    end
+                      end
+                      7: br block_5
+                    catch null block_9
+                  end
+                  try
                     5: terminate
                   catch null block_9
                 end
                 9: terminate
+                """.stripIndent()
+        );
+    }
+
+    // Loop 3-4 never exits normally, and its preheader 2 is outside of try/catch (loop invariant motion creates
+    // preheaders without try/catches). Nothing but the loop opens try/catch of loop head, so the loop must be
+    // wrapped in it. Otherwise exceptions thrown by the loop are not caught.
+    @Test
+    public void loopWithoutExitsInTryCatchAfterPreheaderOutsideTry() {
+        var program = buildProgram(new int[][] {
+                { 1 }, { 2 }, { 3 }, { 4 }, { 3 }, null
+        });
+        addExceptionHandler(program, 1, 2, "java.lang.Exception", 5);
+        addExceptionHandler(program, 3, 5, "java.lang.Exception", 5);
+        assertFlow(
+                program,
+                """
+                0: br 1
+                block_5: block
+                  try
+                    1: br 2
+                  catch java.lang.Exception block_5
+                  2: br 3
+                  try
+                    loop_3: loop
+                      3: br 4
+                      4: br loop_3
+                    end
+                  catch java.lang.Exception block_5
+                end
+                5: terminate
+                """.stripIndent()
+        );
+    }
+
+    // Node 0 is outside of try/catch, the self-loop 2 after it is inside, and both are in block_3, whose target
+    // 3 is inside too. The try/catch opened around loop 2 ends with block_3 and must not be opened again around
+    // the whole block, otherwise node 0 would be covered by it.
+    @Test
+    public void loopInTryCatchInsideBlockStartingOutsideTry() {
+        var program = buildProgram(new int[][] {
+                { 2, 3, 2 }, null, { 3, 2 }, { 0, 1, 1 }, { 5 }, null
+        });
+        addExceptionHandler(program, 1, 4, null, 4);
+        assertFlow(
+                program,
+                """
+                block_4: block
+                  loop_0: loop
+                    block_3: block
+                      0: br block_3 2 2
+                      try
+                        loop_2: loop
+                          2: br block_3 loop_2
+                        end
+                      catch null block_4
+                    end
+                    try
+                      3: br 1 1 loop_0
+                    catch null block_4
+                  end
+                  try
+                    1: terminate
+                  catch null block_4
+                end
+                4: br 5
+                5: terminate
+                """.stripIndent()
+        );
+    }
+
+    // Nodes 1 and 2 have the same innermost try/catch, but different outer ones. Node 1 must not be placed
+    // in the try/catches of node 2 just because the innermost ones match.
+    @Test
+    public void tryCatchChainsDifferingOnlyInOuterLevels() {
+        var program = buildProgram(new int[][] {
+                { 2 }, { 0 }, { 1, 2, 2 }, { 0 }
+        });
+        addExceptionHandler(program, 0, 3, "java.lang.Exception", 3);
+        addExceptionHandler(program, 0, 1, null, 3);
+        addExceptionHandler(program, 2, 3, null, 3);
+        addExceptionHandler(program, 0, 1, "java.lang.Exception", 3);
+        addExceptionHandler(program, 1, 2, "java.lang.Exception", 3);
+        assertFlow(
+                program,
+                """
+                loop_0: loop
+                  block_3: block
+                    try
+                      try
+                        try
+                          0: br 2
+                        catch java.lang.Exception block_3
+                      catch null block_3
+                    catch java.lang.Exception block_3
+                    try
+                      try
+                        loop_2: loop
+                          2: br loop_2 loop_2 1
+                        end
+                      catch java.lang.Exception block_3
+                    catch null block_3
+                    try
+                      try
+                        1: br loop_0
+                      catch java.lang.Exception block_3
+                    catch java.lang.Exception block_3
+                  end
+                  3: br loop_0
+                end
                 """.stripIndent()
         );
     }
@@ -1495,6 +1639,34 @@ public class FlowReconstructionTest {
                   6: br block_2
                 end
                 2: terminate
+                """);
+    }
+
+    @Test
+    public void loopOuterTargetInTryCatchOfLoopHead() {
+        var program = buildProgram(new int[][] {
+                { 3 }, null, { 1, 5 }, { 1, 2 }, null, { 2 }
+        });
+        addExceptionHandler(program, 1, 3, null, 4);
+        assertFlow(
+                program,
+                """
+                0: br 3
+                block_4: block
+                  block_1: block
+                    3: br block_1 2
+                    loop_2: loop
+                      try
+                        2: br block_1 5
+                      catch null block_4
+                      5: br loop_2
+                    end
+                  end
+                  try
+                    1: terminate
+                  catch null block_4
+                end
+                4: terminate
                 """);
     }
 

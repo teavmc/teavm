@@ -91,6 +91,8 @@ import org.teavm.model.optimization.InliningStrategy;
 import org.teavm.model.optimization.LoopInvariantMotion;
 import org.teavm.model.optimization.MethodOptimization;
 import org.teavm.model.optimization.MethodOptimizationContext;
+import org.teavm.model.optimization.NullnessAwareOptimization;
+import org.teavm.model.optimization.NullnessBasedOptimizations;
 import org.teavm.model.optimization.RedundantJumpElimination;
 import org.teavm.model.optimization.RedundantNullCheckElimination;
 import org.teavm.model.optimization.RedundantPhiElimination;
@@ -103,6 +105,7 @@ import org.teavm.model.text.ListingBuilder;
 import org.teavm.model.transformation.AssertionRemoval;
 import org.teavm.model.transformation.ClassInitializerInsertionTransformer;
 import org.teavm.model.util.ModelUtils;
+import org.teavm.model.util.ProgramChecker;
 import org.teavm.model.util.ProgramUtils;
 import org.teavm.model.util.RegisterAllocator;
 import org.teavm.parsing.resource.ResourceProvider;
@@ -381,20 +384,23 @@ public class TeaVM implements TeaVMHost, ServiceRepository {
 
         dependencyAnalyzer.defer(() -> {
             var mainMethodReader = cls.getMethod(MAIN_METHOD_DESC);
+            if (mainMethodReader == null) {
+                mainMethodReader = cls.getMethod(SHORT_MAIN_METHOD_DESC);
+            }
             dependencyAnalyzer.linkClass(entryPoint).initClass(null);
             if (mainMethodReader != null) {
-                var mainMethod = dependencyAnalyzer.linkMethod(new MethodReference(entryPoint, MAIN_METHOD_DESC));
-                mainMethod.getVariable(1).propagate(dependencyAnalyzer.getType(ValueType.arrayOf(
-                        ValueType.object("java.lang.String"))));
-                mainMethod.getVariable(1).getArrayItem().propagate(dependencyAnalyzer.getClassType("java.lang.String"));
+                var mainMethod = dependencyAnalyzer.linkMethod(new MethodReference(entryPoint,
+                        mainMethodReader.getDescriptor()));
+                if (mainMethodReader.parameterCount() == 1) {
+                    mainMethod.getVariable(1).propagate(dependencyAnalyzer.getType(ValueType.arrayOf(
+                            ValueType.object("java.lang.String"))));
+                    mainMethod.getVariable(1).getArrayItem().propagate(
+                            dependencyAnalyzer.getClassType("java.lang.String"));
+                }
                 if (!mainMethodReader.hasModifier(ElementModifier.STATIC)) {
                     mainMethod.getVariable(0).propagate(dependencyAnalyzer.getClassType(entryPoint));
                     initMainClassConstructor();
                 }
-                mainMethod.use();
-            } else if (cls.getMethod(SHORT_MAIN_METHOD_DESC) != null) {
-                var mainMethod = dependencyAnalyzer.linkMethod(new MethodReference(entryPoint, SHORT_MAIN_METHOD_DESC));
-                initMainClassConstructor();
                 mainMethod.use();
             }
         });
@@ -816,6 +822,9 @@ public class TeaVM implements TeaVMHost, ServiceRepository {
                     var context = new MethodOptimizationContextImpl(method);
                     inlining.apply(program, method.getReference());
                     new UnusedVariableElimination().optimize(context, program);
+                    if (ProgramChecker.ENABLED) {
+                        ProgramChecker.verify(program, method, "after inlining");
+                    }
                 }
             }
 
@@ -872,9 +881,15 @@ public class TeaVM implements TeaVMHost, ServiceRepository {
                     for (MethodOptimization optimization : getOptimizations()) {
                         changed |= optimization.optimize(context, optimizedProgram);
                     }
+                    if (ProgramChecker.ENABLED) {
+                        ProgramChecker.verify(optimizedProgram, method, "after optimization round");
+                    }
                 } while (changed);
 
                 target.afterOptimizations(optimizedProgram, method);
+                if (ProgramChecker.ENABLED) {
+                    ProgramChecker.verify(optimizedProgram, method, "after backend transformations");
+                }
                 var categoryProvider = target.variableCategoryProvider();
                 if (categoryProvider != null) {
                     var allocator = new RegisterAllocator(categoryProvider);
@@ -930,21 +945,23 @@ public class TeaVM implements TeaVMHost, ServiceRepository {
         List<MethodOptimization> optimizations = new ArrayList<>();
         optimizations.add(new RedundantJumpElimination());
         optimizations.add(new ArrayUnwrapMotion());
+        var nullnessAwareOptimizations = new ArrayList<NullnessAwareOptimization>();
         if (optimizationLevel.ordinal() >= TeaVMOptimizationLevel.ADVANCED.ordinal()) {
             optimizations.add(new ScalarReplacement());
             //optimizations.add(new LoopInversion());
-            optimizations.add(new LoopInvariantMotion());
+            nullnessAwareOptimizations.add(new LoopInvariantMotion());
         }
         if (optimizationLevel.ordinal() >= TeaVMOptimizationLevel.ADVANCED.ordinal()) {
             optimizations.add(new RepeatedFieldReadElimination());
         }
         optimizations.add(new GlobalValueNumbering(optimizationLevel == TeaVMOptimizationLevel.SIMPLE));
-        optimizations.add(new RedundantNullCheckElimination());
+        nullnessAwareOptimizations.add(new RedundantNullCheckElimination());
         if (optimizationLevel.ordinal() >= TeaVMOptimizationLevel.ADVANCED.ordinal()) {
-            optimizations.add(new ConstantConditionElimination());
+            nullnessAwareOptimizations.add(new ConstantConditionElimination());
             optimizations.add(new RedundantJumpElimination());
             optimizations.add(new UnusedVariableElimination(false));
         }
+        optimizations.add(new NullnessBasedOptimizations(nullnessAwareOptimizations));
         optimizations.add(new ClassInitElimination());
         optimizations.add(new UnreachableBasicBlockElimination());
         optimizations.add(new UnusedVariableElimination(false));

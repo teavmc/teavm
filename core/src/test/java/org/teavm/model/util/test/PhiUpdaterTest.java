@@ -50,12 +50,32 @@ public class PhiUpdaterTest {
     }
 
     @Test
+    public void exceptionPhiAfterBlockPhi() {
+        doTest();
+    }
+
+    @Test
+    public void existingExceptionPhiTwoVariables() {
+        doTest();
+    }
+
+    @Test
+    public void existingExceptionPhiInLoop() {
+        doTest();
+    }
+
+    @Test
     public void phiIncoming() {
         doTest();
     }
 
     @Test
     public void exceptionPhiFromParameter() {
+        doTest(1);
+    }
+
+    @Test
+    public void existingExceptionPhiFromParameter() {
         doTest(1);
     }
 

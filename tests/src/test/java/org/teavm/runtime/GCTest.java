@@ -17,11 +17,16 @@ package org.teavm.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import java.lang.ref.WeakReference;
 import org.junit.jupiter.api.Test;
+import org.teavm.junit.AsyncEnabled;
 import org.teavm.junit.EachTestCompiledSeparately;
 import org.teavm.junit.OnlyPlatform;
+import org.teavm.junit.SkipJVM;
 import org.teavm.junit.TeaVMTest;
 import org.teavm.junit.TestPlatform;
 
@@ -30,7 +35,15 @@ import org.teavm.junit.TestPlatform;
 @EachTestCompiledSeparately
 public class GCTest {
     private static final int GARBAGE_COUNT = 2000;
+    private static final int MULTI_ARRAY_ROWS = 4096;
+    private static final int MULTI_ARRAY_COLUMNS = 1024;
+    private static final int CHECK_GC_COUNT = 5;
     private static Object sink;
+    private static int[] checkedArray = new int[1];
+    private static int[] checkedNull;
+    private static Object checkedNotString = new Object();
+    private static int checkedQuotient = 1;
+    private static int checkedZero;
 
     @Test
     public void youngMonitorSurvivesGc() {
@@ -163,6 +176,144 @@ public class GCTest {
             makeGarbage();
             lockRecursively(locks, hashes, index + 1);
             assertTrue(Thread.holdsLock(locks[index]));
+        }
+    }
+
+    @Test
+    @SkipJVM
+    public void multiArraySurvivesGcDuringInnerAllocations() {
+        // Dead objects below the outer array, so that defragmentation has a gap to move it into
+        makeGarbage();
+        var canary = new WeakReference<>(new Object());
+        // The inner arrays need more memory than is free, so GC runs while they are being allocated
+        var array = new int[MULTI_ARRAY_ROWS][MULTI_ARRAY_COLUMNS];
+        assertNull(canary.get());
+        // Checked before any further GC, which would walk a corrupted heap
+        assertEquals(MULTI_ARRAY_ROWS, array.length);
+        for (var i = 0; i < array.length; ++i) {
+            assertEquals(MULTI_ARRAY_COLUMNS, array[i].length);
+            array[i][MULTI_ARRAY_COLUMNS - 1] = i;
+        }
+        forceGc();
+        var filler = overwriteFreeMemory();
+        for (var i = 0; i < array.length; ++i) {
+            assertEquals(i, array[i][MULTI_ARRAY_COLUMNS - 1]);
+        }
+        sink = filler;
+    }
+
+    @Test
+    @SkipJVM
+    public void failedChecksSurviveGcDuringExceptionConstruction() {
+        for (var i = 0; i < CHECK_GC_COUNT; ++i) {
+            var caught = new Throwable[4];
+            var canary = new WeakReference<>(new Object());
+            // Only failed checks allocate here, so the GC that clears the canary ran inside one of them
+            while (canary.get() != null) {
+                try {
+                    checkedArray[checkedArray.length] = 1;
+                    fail();
+                } catch (ArrayIndexOutOfBoundsException e) {
+                    caught[0] = e;
+                }
+                try {
+                    checkedNull[0] = 1;
+                    fail();
+                } catch (NullPointerException e) {
+                    caught[1] = e;
+                }
+                try {
+                    sink = (String) checkedNotString;
+                    fail();
+                } catch (ClassCastException e) {
+                    caught[2] = e;
+                }
+                try {
+                    checkedQuotient = checkedQuotient / checkedZero;
+                    fail();
+                } catch (ArithmeticException e) {
+                    caught[3] = e;
+                }
+            }
+            // A collected exception is now free memory, which these overwrite
+            forceGc();
+            var filler = overwriteFreeMemory();
+            assertSame(ArrayIndexOutOfBoundsException.class, caught[0].getClass());
+            assertSame(NullPointerException.class, caught[1].getClass());
+            assertSame(ClassCastException.class, caught[2].getClass());
+            assertSame(ArithmeticException.class, caught[3].getClass());
+            for (var e : caught) {
+                assertTrue(e.getStackTrace().length > 0);
+            }
+            sink = filler;
+        }
+    }
+
+    @Test
+    @AsyncEnabled
+    public void handlersInLoopKeepValidRootsAcrossSuspension() throws InterruptedException {
+        assertEquals(135, handlersInLoop(Node.list(10), Node.list(7), Node.list(5)));
+    }
+
+    // The locals assigned in the protected blocks have versions that a loop-head phi would give the handlers,
+    // and the suspension keeps those phis alive until the GC roots are stored
+    private static int handlersInLoop(Node a, Node b, Node c) throws InterruptedException {
+        var sum = 0;
+        for (var round = 0; round < 3; ++round) {
+            makeGarbage();
+            System.gc();
+            try {
+                sum += a.value;
+                a = a.next;
+                Thread.sleep(1);
+                try {
+                    sum += b.value + throwOnThree(a.value);
+                    b = b.next;
+                    try {
+                        sum += c.value + throwOnThree(b.value);
+                        c = c.next;
+                    } catch (IllegalStateException e) {
+                        sum += c.value + a.value;
+                        c = c.next;
+                    } finally {
+                        sum += b.value;
+                    }
+                } catch (IllegalStateException e) {
+                    sum += b.value + a.value + c.value;
+                    b = b.next;
+                } finally {
+                    sum += a.value + c.value;
+                }
+            } catch (RuntimeException e) {
+                sum += 1000;
+                a = a != null ? a.next : null;
+            } finally {
+                sum += b != null ? b.value : 0;
+            }
+        }
+        return sum;
+    }
+
+    private static int throwOnThree(int value) {
+        if (value == 3) {
+            throw new IllegalStateException();
+        }
+        return value;
+    }
+
+    static class Node {
+        int value;
+        Node next;
+
+        static Node list(int length) {
+            Node head = null;
+            for (var i = 0; i < length; ++i) {
+                var node = new Node();
+                node.value = i;
+                node.next = head;
+                head = node;
+            }
+            return head;
         }
     }
 

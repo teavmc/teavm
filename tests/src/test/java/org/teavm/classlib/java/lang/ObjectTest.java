@@ -16,19 +16,20 @@
 package org.teavm.classlib.java.lang;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.teavm.classlib.support.GCSupport;
 import org.teavm.junit.AsyncEnabled;
 import org.teavm.junit.EachTestCompiledSeparately;
-import org.teavm.junit.SkipPlatform;
 import org.teavm.junit.TeaVMTest;
-import org.teavm.junit.TestPlatform;
 
 @TeaVMTest
 @EachTestCompiledSeparately
@@ -88,6 +89,87 @@ public class ObjectTest {
         }
         long end = System.currentTimeMillis();
         assertTrue(end - start > 100);
+    }
+
+    @Test
+    @AsyncEnabled
+    public void repeatedLocksPreserveIdentityAndOwnership() {
+        Object[] locks = { new Object(), new int[1], new Object[1] };
+        int[] identities = new int[locks.length];
+        for (int i = 0; i < locks.length; i++) {
+            identities[i] = System.identityHashCode(locks[i]);
+        }
+        Object inner = new Object();
+        int innerIdentity = System.identityHashCode(inner);
+        for (int pass = 0; pass < 20; pass++) {
+            for (int i = 0; i < locks.length; i++) {
+                Object lock = locks[i];
+                assertFalse(Thread.holdsLock(lock));
+                synchronized (lock) {
+                    synchronized (lock) {
+                        assertTrue(Thread.holdsLock(lock));
+                        assertEquals(identities[i], System.identityHashCode(lock));
+                    }
+                    synchronized (inner) {
+                        assertTrue(Thread.holdsLock(lock));
+                        assertEquals(innerIdentity, System.identityHashCode(inner));
+                    }
+                    assertTrue(Thread.holdsLock(lock));
+                }
+                assertFalse(Thread.holdsLock(lock));
+                assertEquals(identities[i], System.identityHashCode(lock));
+                assertEquals(innerIdentity, System.identityHashCode(inner));
+            }
+            // Collect while a deleted monitor is kept for reuse.
+            System.gc();
+        }
+    }
+
+    @Test
+    @AsyncEnabled
+    public void repeatedWaitNotifyPreservesReentrantLock() throws InterruptedException {
+        Object lock = new Object();
+        Object other = new Object();
+        boolean[] ready = new boolean[2];
+        int identity = System.identityHashCode(lock);
+        int otherIdentity = System.identityHashCode(other);
+        for (int i = 0; i < 4; i++) {
+            ready[0] = false;
+            ready[1] = false;
+            boolean otherFirst = i % 2 == 1;
+            Thread notifier = new Thread(() -> {
+                // Locked while the monitor of lock has a waiter; otherwise only after it has been deleted.
+                if (otherFirst) {
+                    synchronized (other) {
+                        assertTrue(Thread.holdsLock(other));
+                    }
+                }
+                synchronized (lock) {
+                    ready[0] = true;
+                    lock.notifyAll();
+                }
+                synchronized (other) {
+                    ready[1] = true;
+                }
+            });
+            synchronized (lock) {
+                synchronized (lock) {
+                    notifier.start();
+                    while (!ready[0]) {
+                        lock.wait();
+                    }
+                    assertTrue(Thread.holdsLock(lock));
+                    assertEquals(identity, System.identityHashCode(lock));
+                }
+                assertTrue(Thread.holdsLock(lock));
+            }
+            notifier.join();
+            assertTrue(ready[1]);
+            assertFalse(Thread.holdsLock(lock));
+            assertFalse(Thread.holdsLock(other));
+            assertEquals(identity, System.identityHashCode(lock));
+            assertEquals(otherIdentity, System.identityHashCode(other));
+        }
     }
 
     @Test
@@ -191,8 +273,6 @@ public class ObjectTest {
     }
 
     @Test
-    @SkipPlatform(TestPlatform.C)
-    // Does not pass in C due to bug in coroutine transformation
     @AsyncEnabled
     public void allQueuedThreadsEnterMonitor() throws InterruptedException {
         var lock = new Object();
@@ -242,4 +322,100 @@ public class ObjectTest {
         assertNull(error[0]);
         assertEquals(List.of("main", "other"), events);
     }
+
+    // wait(): "InterruptedException - if any thread interrupted the current thread before or while the current
+    // thread was waiting. The interrupted status of the current thread is cleared when this exception is thrown."
+    @Test
+    @AsyncEnabled
+    public void waitThrowsForEarlierInterrupt() {
+        var current = Thread.currentThread();
+        var lock = new Object();
+        var names = List.of("wait()", "wait(5000)", "wait(5000, 1)");
+        var actions = List.<WaitAction>of(Object::wait, o -> o.wait(5000), o -> o.wait(5000, 1));
+        for (var i = 0; i < actions.size(); ++i) {
+            synchronized (lock) {
+                current.interrupt();
+                long start = System.currentTimeMillis();
+                var watchdog = interruptLater(current);
+                var threw = false;
+                try {
+                    actions.get(i).run(lock);
+                } catch (InterruptedException e) {
+                    threw = true;
+                }
+                watchdog.interrupt();
+                assertTrue(threw, names.get(i) + " did not throw");
+                assertTrue(System.currentTimeMillis() - start < 2500, names.get(i) + " waited");
+                assertFalse(current.isInterrupted(), names.get(i) + " left the interrupt status set");
+                assertTrue(Thread.holdsLock(lock), names.get(i) + " released the monitor");
+            }
+        }
+    }
+
+    interface WaitAction {
+        void run(Object lock) throws InterruptedException;
+    }
+
+    // Ends a call that blocks although it should throw at once, so that the test fails on its time check instead
+    // of hanging. Stop the returned thread with interrupt().
+    private static Thread interruptLater(Thread target) {
+        var watchdog = new Thread(() -> {
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException e) {
+                return;
+            }
+            target.interrupt();
+        });
+        watchdog.start();
+        return watchdog;
+    }
+
+    private Thread keptWaiter;
+
+    @Test
+    @AsyncEnabled
+    public void notifiedWaitDoesNotKeepItsLock() throws InterruptedException {
+        var ref = runNotifiedWaiterAndDropLock();
+        if (ref.get() != null) {
+            GCSupport.tryToTriggerGC(ref);
+        }
+        assertNotNull(keptWaiter);
+        assertNull(ref.get(), "an ended thread whose wait notify() ended kept the lock alive");
+    }
+
+    // Only the waiter's interrupt handler may keep the lock: the waiter takes the lock from a holder that it clears,
+    // so neither its Runnable nor the test refers to the lock once the waiter has ended.
+    private WeakReference<Object> runNotifiedWaiterAndDropLock() throws InterruptedException {
+        Object[] holder = { new Object() };
+        var ref = new WeakReference<>(holder[0]);
+        boolean[] state = new boolean[2];
+        keptWaiter = new Thread(() -> waitUntilNotified(holder, state));
+        keptWaiter.start();
+        waitUntil(ref.get(), state, 0);
+        synchronized (ref.get()) {
+            state[1] = true;
+            ref.get().notify();
+        }
+        keptWaiter.join(2000);
+        assertTrue(!keptWaiter.isAlive(), "the waiter did not end");
+        assertNull(holder[0]);
+        return ref;
+    }
+
+    private static void waitUntilNotified(Object[] holder, boolean[] state) {
+        Object lock = holder[0];
+        holder[0] = null;
+        synchronized (lock) {
+            state[0] = true;
+            try {
+                while (!state[1]) {
+                    lock.wait();
+                }
+            } catch (InterruptedException e) {
+                // ends the thread
+            }
+        }
+    }
+
 }

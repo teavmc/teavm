@@ -296,7 +296,7 @@ public final class GC {
 
     @Export(name = "teavm_gc_fixHeap")
     public static void fixHeap() {
-        if (freeChunks > 0) {
+        if (freeChunks > 0 && currentChunk.toAddress().isLessThan(currentChunkLimit)) {
             currentChunk.classReference = 0;
             currentChunk.size = (int) (currentChunkLimit.toLong() - currentChunk.toAddress().toLong());
         }
@@ -632,8 +632,6 @@ public final class GC {
         RuntimeBuffer prevBuffer = null;
         while (buffer != null) {
             var next = buffer.nextRef;
-            // teavmc: was the raw GC_MARKED bit, which a minor collection does not set on live old objects;
-            // isMarked counts them as alive, as processReferences does.
             if (!isMarked(buffer)) {
                 freeBufferContent(buffer);
             } else {
@@ -661,7 +659,6 @@ public final class GC {
                 var fieldOffset = cls.enumValues.toInt();
                 var fieldAddress = buffer.toAddress().add(fieldOffset).add(Address.sizeOf());
                 var dataAddress = fieldAddress.getAddress();
-                // teavmc: was "== null", so the memory of a dead direct buffer was never freed.
                 if (dataAddress != null) {
                     free(dataAddress);
                 }

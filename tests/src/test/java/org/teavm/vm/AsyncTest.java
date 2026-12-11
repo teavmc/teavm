@@ -43,6 +43,9 @@ import org.teavm.runtime.EventQueue;
 @EachTestCompiledSeparately
 @SkipJVM
 public class AsyncTest {
+    private int sum;
+    private String concatenated;
+
     @Test
     @AsyncEnabled
     public void primitives() {
@@ -240,6 +243,103 @@ public class AsyncTest {
     }
 
     @Test
+    // On C, the suspendable Arrays.toString methods that this test creates fail to compile.
+    @SkipPlatform(TestPlatform.C)
+    @AsyncEnabled
+    public void suspendWithSuspendableArrayCopy() throws InterruptedException {
+        // This override makes every Throwable constructor suspendable. Arrays.copyOf can throw,
+        // so it becomes suspendable too.
+        new SuspendableStackTraceException();
+        var thread = new Thread(() -> concatenated = concatAcrossSuspension(4, "x"));
+        thread.setDaemon(true);
+        thread.start();
+        thread.join(5000);
+        assertEquals("x4,x43,x432,x4321,x43210,x43210", concatenated);
+    }
+
+    @Test
+    @SkipPlatform(TestPlatform.C)
+    @AsyncEnabled
+    public void suspendWithSuspendableArrayCopyGrowsStackRepeatedly() throws InterruptedException {
+        // Enough frames that the fiber's object stack grows several times while it unwinds and rewinds
+        new SuspendableStackTraceException();
+        var depth = 40;
+        var thread = new Thread(() -> concatenated = concatAcrossSuspension(depth, "x"));
+        thread.setDaemon(true);
+        thread.start();
+        thread.join(5000);
+        var expected = new StringBuilder();
+        var local = "x";
+        for (var i = depth; i >= 0; --i) {
+            local += i;
+            expected.append(local).append(',');
+        }
+        expected.append(local);
+        assertEquals(expected.toString(), concatenated);
+    }
+
+    private String concatAcrossSuspension(int depth, String prefix) {
+        var local = prefix + depth;
+        var rest = depth == 0 ? returnSamePrimitive(local) : concatAcrossSuspension(depth - 1, local);
+        return local + "," + rest;
+    }
+
+    private class SuspendableStackTraceException extends RuntimeException {
+        @Override
+        public Throwable fillInStackTrace() {
+            perhapsSuspend(false, 0);
+            return this;
+        }
+    }
+
+    private static synchronized void dummySyncStaticMethod() {
+    }
+
+    @Test
+    @AsyncEnabled
+    public void asyncBodyCallsSuspendableCode() throws InterruptedException {
+        var thread = new Thread(() -> sum = sumInAsyncBody());
+        thread.setDaemon(true);
+        thread.start();
+        thread.join(5000);
+        assertEquals(3, sum);
+    }
+
+    @Async
+    private native int sumInAsyncBody();
+
+    private void sumInAsyncBody(AsyncCallback<Integer> callback) {
+        // perhapsSuspend can suspend, so this method is compiled as suspendable too. Here it does not suspend.
+        var result = perhapsSuspend(false, 1) + perhapsSuspend(false, 2);
+        // Not setTimeout(Runnable): the thread above makes Runnable.run suspendable, and on C a suspendable
+        // Runnable can not run from the event queue.
+        if (PlatformDetector.isC()) {
+            EventQueue.offer(() -> callback.complete(result));
+        } else {
+            Window.setTimeout(() -> callback.complete(result), 0);
+        }
+    }
+
+    @Test
+    @AsyncEnabled
+    public void interfaceCallToInheritedSuspendingMethod() throws InterruptedException {
+        SuspendingCall[] calls = { new InheritsSuspending(), new PlainCall(), new InheritsSuspending() };
+        var sb = new StringBuilder();
+        for (var i = 0; i < calls.length; ++i) {
+            sb.append(callThroughInterface(calls[i], i + 2, sb)).append(' ');
+        }
+        assertEquals("[614 [421 [1228 ", sb.toString());
+    }
+
+    private static int callThroughInterface(SuspendingCall call, int x, StringBuilder sb)
+            throws InterruptedException {
+        var before = x * 7;
+        sb.append('[');
+        var result = call.m(x);
+        return before + result * 100;
+    }
+
+    @Test
     @AsyncEnabled
     public void earlyExitFromSuspendingThenArm() {
         assertEquals(1, choose(true, true));
@@ -310,11 +410,29 @@ public class AsyncTest {
 
     private int chooseValue(boolean outer, boolean inner) {
         // The left operand remains on the stack while the nested conditional suspends.
-        return returnSamePrimitive(10)
+        return returnSamePrimitive(10) 
                 + (outer ? (inner ? returnSamePrimitive(1) : returnSamePrimitive(2)) : returnSamePrimitive(3));
     }
 
-    private static synchronized void dummySyncStaticMethod() {
+    interface SuspendingCall {
+        int m(int x) throws InterruptedException;
+    }
+
+    static class SuspendingBase {
+        public int m(int x) throws InterruptedException {
+            Thread.sleep(5);
+            return x * 3;
+        }
+    }
+
+    static final class InheritsSuspending extends SuspendingBase implements SuspendingCall {
+    }
+
+    static final class PlainCall implements SuspendingCall {
+        @Override
+        public int m(int x) {
+            return x + 1;
+        }
     }
 
     @Async

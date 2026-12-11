@@ -42,6 +42,8 @@ import org.teavm.runtime.reflect.ClassInfo;
 @Superclass("")
 public class TObject {
     Monitor monitor;
+    // A deleted monitor, reused by the next lock on a low-level target.
+    private static Monitor spareMonitor;
 
     static class Monitor {
         Queue<PlatformRunnable> enteringThreads;
@@ -109,8 +111,15 @@ public class TObject {
             o.monitor.id = hashCode;
         } else if (PlatformDetector.isLowLevel()) {
             int hashCode = hashCodeLowLevel(o);
-            o.monitor = new Monitor();
-            o.monitor.id = hashCode;
+            Monitor monitor = spareMonitor;
+            if (monitor != null) {
+                spareMonitor = null;
+                monitor.owner = TThread.currentThread();
+            } else {
+                monitor = new Monitor();
+            }
+            monitor.id = hashCode;
+            o.monitor = monitor;
         } else {
             o.monitor = new Monitor();
         }
@@ -202,8 +211,12 @@ public class TObject {
 
     private void deleteMonitor() {
         if (PlatformDetector.isLowLevel()) {
-            int id = monitor.id;
+            Monitor released = monitor;
+            int id = released.id;
             setHashCodeLowLevel(this, id);
+            if (spareMonitor == null) {
+                spareMonitor = released;
+            }
         } else if (PlatformDetector.isWebAssemblyGC()) {
             setWasmGCIdentity(monitor.id);
         } else {
@@ -374,7 +387,7 @@ public class TObject {
         } else {
             RuntimeArray array = (RuntimeArray) self;
             copy = Allocator.allocateArray(cls, array.size).toStructure();
-            int itemSize = RuntimeClass.isPrimitive(cls) ? cls.itemType.size : Address.sizeOf();
+            int itemSize = RuntimeClass.isPrimitive(cls.itemType) ? cls.itemType.size : Address.sizeOf();
             Address headerSize = Address.align(Address.fromInt(Structure.sizeOf(RuntimeArray.class)), itemSize);
             size = itemSize * array.size + headerSize.toInt();
         }
@@ -427,6 +440,11 @@ public class TObject {
     private void wait0(long timeout, int nanos) throws TInterruptedException {
         if (!holdsLock(this)) {
             throw new TIllegalMonitorStateException();
+        }
+        // "InterruptedException - if any thread interrupted the current thread before or while the current thread
+        // was waiting. The interrupted status of the current thread is cleared when this exception is thrown."
+        if (TThread.interrupted()) {
+            throw new TInterruptedException();
         }
         waitImpl(timeout, nanos);
     }
@@ -509,6 +527,10 @@ public class TObject {
             if (timerId >= 0) {
                 EventQueue.kill(timerId);
                 timerId = -1;
+            }
+            // The completed wait must not retain its object and callback through the thread's interrupt handler.
+            if (currentThread.interruptHandler == this) {
+                currentThread.interruptHandler = null;
             }
             removeNotifyListener(obj, this);
             TThread.setCurrentThread(currentThread);
