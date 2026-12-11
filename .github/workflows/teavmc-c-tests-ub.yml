@@ -16,6 +16,18 @@ on:
         description: 'Commit, branch or tag to test (empty: the branch this runs on)'
         required: false
         default: ''
+      tests:
+        description: 'Only these tests, a Gradle --tests filter (empty: all)'
+        required: false
+        default: ''
+      extra_cflags:
+        description: 'Extra C flags for both modes'
+        required: false
+        default: ''
+      keep_c:
+        description: 'Keep the generated C of the tests run (true or false)'
+        required: false
+        default: 'false'
 jobs:
   test:
     strategy:
@@ -35,9 +47,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Write the C compiler script
         run: |
-          flags="-O2"
+          flags="-O2 ${{ inputs.extra_cflags }}"
           if [ "${{ matrix.mode }}" = ubsan ]; then
-            flags="-O2 -fno-omit-frame-pointer -fsanitize=signed-integer-overflow,shift,float-cast-overflow,integer-divide-by-zero -fno-sanitize-recover=all"
+            flags="-O2 ${{ inputs.extra_cflags }} -fno-omit-frame-pointer -fsanitize=signed-integer-overflow,shift,float-cast-overflow,integer-divide-by-zero -fno-sanitize-recover=all"
           fi
           printf '%s\n' 'export LC_ALL=C' "gcc -std=c11 -g $flags -lrt all.c -I custom-include -o run_test -lm" > tests/compile-c-teavmc-ub.sh
           chmod +x tests/compile-c-teavmc-ub.sh
@@ -45,11 +57,14 @@ jobs:
       - name: Tests on the C backend
         env:
           UBSAN_OPTIONS: print_stacktrace=1
+          TESTS: ${{ inputs.tests }}
         run: |
           git log -1 --format='%h %s'
+          filter=()
+          if [ -n "$TESTS" ]; then filter=(--tests "$TESTS"); fi
           ./gradlew -Pteavm.tests.js=false -Pteavm.tests.wasm-gc=false -Pteavm.tests.c=true \
             -Pteavm.tests.c.compiler=compile-c-teavmc-ub.sh -Pteavm.tests.c.runWrapper=none \
-            "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" --continue test
+            "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" --continue test "${filter[@]}"
       - name: Summary
         if: always()
         run: |
@@ -71,3 +86,8 @@ jobs:
             failed-classes.txt
             ub-findings.txt
             tests/build/test-results/test/*.xml
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.keep_c == 'true'
+        with:
+          name: generated-c-${{ matrix.mode }}
+          path: tests/build/teavm-tests/c/
