@@ -90,7 +90,7 @@ attribute() {
             printf "zz-bss %d (zero-filled memory: RAM only, not in the file)\n", bss
         }
     ' 2> "$1.symbols" | sort
-    sort -rn "$1.symbols" | head -40 > "$1.top40"
+    sort -rn "$1.symbols" | awk 'NR <= 40' > "$1.top40"
 }
 
 {
