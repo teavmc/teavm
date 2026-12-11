@@ -31,6 +31,18 @@ import org.teavm.runtime.NoGC;
 public class NoGCTransformer implements ClassHolderTransformer {
     @Override
     public void transformClass(ClassHolder cls, ClassHolderTransformerContext context) {
+        if (cls.getName().equals(Class.class.getName())) {
+            // A class object (getClass, reflection) is created on the heap; the reflection support links this
+            // method for every program, and its body would need the allocator, which is not linked.
+            for (MethodHolder method : cls.getMethods()) {
+                if (method.getName().equals("createClass") && method.getProgram() != null) {
+                    ProgramEmitter pe = ProgramEmitter.create(method, context.getHierarchy());
+                    pe.invoke(NoGC.class, "abort", pe.constant(NoGC.CLASS_OBJECT));
+                    pe.constantNull(method.getResultType()).returnValue();
+                }
+            }
+            return;
+        }
         if (!cls.getName().equals(ExceptionHandling.class.getName())) {
             return;
         }

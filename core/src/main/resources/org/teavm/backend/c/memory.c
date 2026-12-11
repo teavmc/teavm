@@ -294,18 +294,27 @@ void teavm_epsilonOutOfMemory() {
     abort();
 }
 
+#if TEAVM_GC_NONE
 // teavmc strict no-GC mode (--gc none): a failed check cannot create an exception, so it stops the program.
 void teavm_noGcAbort(int32_t kind) {
     static const char* names[] = {
-        "ClassCastException", "NullPointerException", "ArrayIndexOutOfBoundsException", "ArithmeticException"
+        "ClassCastException", "NullPointerException", "ArrayIndexOutOfBoundsException", "ArithmeticException",
+        "class object requested (getClass or reflection)", "allocation", "throw"
     };
     fflush(NULL); // abort() does not flush: keep what the program already printed
     fputs("fatal: ", stderr);
-    fputs(kind >= 0 && kind < 4 ? names[kind] : "failed check", stderr);
+    fputs(kind >= 0 && kind < 7 ? names[kind] : "failed check", stderr);
     fputs(" (no-GC mode stops the program on a failed check)\n", stderr);
     fflush(stderr);
     abort();
 }
+
+// teavmc strict no-GC: an allocation site in linked library code that the build check proved main never reaches.
+void* teavm_noGcAllocation() {
+    teavm_noGcAbort(5);
+    return NULL;
+}
+#endif
 
 // teavmc: heap verification after every collection, compiled in with -DTEAVM_GC_VERIFY=1.
 #ifndef TEAVM_GC_VERIFY

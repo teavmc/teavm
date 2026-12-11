@@ -377,24 +377,28 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         if (strict) {
             DivisionCheckInsertion.contributeDependencies(dependencyAnalyzer);
         }
-        dependencyAnalyzer.linkMethod(new MethodReference(Class.class, "createClass", ClassInfo.class, Class.class))
-                .use();
+        // teavmc strict no-GC (noAllocation): the runtime that needs a heap (allocation, collection, exception
+        // objects, class objects, fibers, the event queue, resources) is not linked, so it is not compiled in.
+        if (!noAllocation) {
+            dependencyAnalyzer.linkMethod(new MethodReference(Class.class, "createClass", ClassInfo.class,
+                    Class.class)).use();
 
-        dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "allocate",
-                RuntimeClass.class, Address.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "allocateArray",
-                RuntimeClass.class, int.class, Address.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "allocateMultiArray",
-                RuntimeClass.class, Address.class, int.class, RuntimeArray.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "allocate",
+                    RuntimeClass.class, Address.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "allocateArray",
+                    RuntimeClass.class, int.class, Address.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "allocateMultiArray",
+                    RuntimeClass.class, Address.class, int.class, RuntimeArray.class)).use();
 
-        dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "<clinit>", void.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "fixHeap", void.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "tryShrink", void.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "collectGarbage", void.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "collectGarbageFull", void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Allocator.class, "<clinit>", void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "fixHeap", void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "tryShrink", void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "collectGarbage", void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(GC.class, "collectGarbageFull", void.class)).use();
 
-        dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwException",
-                Throwable.class, void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwException",
+                    Throwable.class, void.class)).use();
+        }
         dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwClassCastException",
                 void.class)).use();
         dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "throwNullPointerException",
@@ -404,8 +408,10 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class,
                 "throwArithmeticException", void.class)).use();
 
-        dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "catchException",
-                Throwable.class)).use();
+        if (!noAllocation) {
+            dependencyAnalyzer.linkMethod(new MethodReference(ExceptionHandling.class, "catchException",
+                    Throwable.class)).use();
+        }
 
         dependencyAnalyzer.linkClass("java.lang.String");
         dependencyAnalyzer.linkClass("java.lang.Class");
@@ -420,26 +426,31 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
             }
         }
 
-        dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "isResuming", boolean.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "isSuspending", boolean.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "current", Fiber.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "startMain", String[].class, void.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(EventQueue.class, "process", void.class)).use();
-        dependencyAnalyzer.linkMethod(new MethodReference(Thread.class, "setCurrentThread", Thread.class,
-                void.class)).use();
+        if (!noAllocation) {
+            dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "isResuming", boolean.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "isSuspending", boolean.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "current", Fiber.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Fiber.class, "startMain", String[].class,
+                    void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(EventQueue.class, "process", void.class)).use();
+            dependencyAnalyzer.linkMethod(new MethodReference(Thread.class, "setCurrentThread", Thread.class,
+                    void.class)).use();
 
-        ClassReader fiberClass = dependencyAnalyzer.getClassSource().get(Fiber.class.getName());
-        for (MethodReader method : fiberClass.getMethods()) {
-            if (method.getName().startsWith("pop") || method.getName().equals("push")) {
-                dependencyAnalyzer.linkMethod(method.getReference()).use();
+            ClassReader fiberClass = dependencyAnalyzer.getClassSource().get(Fiber.class.getName());
+            for (MethodReader method : fiberClass.getMethods()) {
+                if (method.getName().startsWith("pop") || method.getName().equals("push")) {
+                    dependencyAnalyzer.linkMethod(method.getReference()).use();
+                }
             }
         }
 
         dependencyAnalyzer.linkClass(CallSite.class.getName());
         dependencyAnalyzer.linkClass(CallSiteLocation.class.getName());
 
-        dependencyAnalyzer.linkMethod(new MethodReference(CResources.class, "create",
-                String.class, int.class, int.class, CResources.Resource.class)).use();
+        if (!noAllocation) {
+            dependencyAnalyzer.linkMethod(new MethodReference(CResources.class, "create",
+                    String.class, int.class, int.class, CResources.Resource.class)).use();
+        }
 
         dependencyAnalyzer.addDependencyListener(new ExceptionHandlingDependencyListener());
         dependencyAnalyzer.addDependencyListener(new StringsDependencyListener());
@@ -593,6 +604,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         }
         if (epsilonGC) {
             configHeaderWriter.println("#define TEAVM_GC_EPSILON 1");
+        }
+        if (noAllocation) {
+            configHeaderWriter.println("#define TEAVM_GC_NONE 1");
         }
         if (obfuscated) {
             configHeaderWriter.println("#define TEAVM_OBFUSCATED 1");
@@ -1007,9 +1021,20 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         ClassGenerationContext classContext = new ClassGenerationContext(context, includes,
                 writer.fragment(), null, null);
         generateThrowCCE(classContext, writer);
-        generateAllocateStringArray(classContext, writer, includes);
-        generateAllocateCharArray(classContext, writer, includes);
-        generateCreateString(classContext, writer, includes);
+        if (!noAllocation) {
+            generateAllocateStringArray(classContext, writer, includes);
+            generateAllocateCharArray(classContext, writer, includes);
+            generateCreateString(classContext, writer, includes);
+        } else {
+            // teavmc strict no-GC: these three call the allocator, which is not linked. The C runtime functions that
+            // use them (argument and C-string conversion, resources) are never reached from a checked main.
+            writer.println("TeaVM_Array* teavm_allocateStringArray(int32_t size) {").indent();
+            writer.println("(void) size;").println("return teavm_noGcAllocation();").outdent().println("}");
+            writer.println("TeaVM_Array* teavm_allocateCharArray(int32_t size) {").indent();
+            writer.println("(void) size;").println("return teavm_noGcAllocation();").outdent().println("}");
+            writer.println("TeaVM_String* teavm_createString(TeaVM_Array* chars) {").indent();
+            writer.println("(void) chars;").println("return teavm_noGcAllocation();").outdent().println("}");
+        }
     }
 
     private void generateThrowCCE(ClassGenerationContext classContext, CodeWriter writer) {
@@ -1408,8 +1433,12 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
                 ValueType.object("java.lang.Object")) + ";");
         writer.println("teavm_stringClass = (TeaVM_Class*) &" + context.getNames().forClassInstance(
                 ValueType.object("java.lang.String")) + ";");
-        writer.println("teavm_charArrayClass = (TeaVM_Class*) &" + context.getNames().forClassInstance(
-                ValueType.arrayOf(ValueType.CHARACTER)) + ";");
+        // teavmc strict no-GC: char[] serves only to create strings at run time, which cannot happen; the type is
+        // not linked, so the pointer stays null
+        if (!noAllocation) {
+            writer.println("teavm_charArrayClass = (TeaVM_Class*) &" + context.getNames().forClassInstance(
+                    ValueType.arrayOf(ValueType.CHARACTER)) + ";");
+        }
         writer.println("teavm_initClasses();");
     }
 

@@ -88,6 +88,11 @@
     #define TEAVM_GC_STATS 0
 #endif
 
+// teavmc: strict no-GC mode (--gc none), set in config.h by the compiler
+#ifndef TEAVM_GC_NONE
+    #define TEAVM_GC_NONE 0
+#endif
+
 #ifndef TEAVM_OBFUSCATED
     #define TEAVM_OBFUSCATED 0
 #endif

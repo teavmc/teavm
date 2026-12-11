@@ -29,6 +29,7 @@ public final class NoGC {
     public static final int NULL_POINTER = 1;
     public static final int ARRAY_INDEX = 2;
     public static final int ARITHMETIC = 3;
+    public static final int CLASS_OBJECT = 4;
 
     private NoGC() {
     }

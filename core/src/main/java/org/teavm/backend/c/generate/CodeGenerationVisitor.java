@@ -965,6 +965,12 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     }
 
     private void allocObject(String className) {
+        if (context.isNoGC()) {
+            // teavmc strict no-GC: the allocator is not linked. The build check proved that main never reaches an
+            // allocation; one left in linked library code stops the program if it is ever reached.
+            writer.print("teavm_noGcAllocation()");
+            return;
+        }
         includes.includeClass(className);
         classContext.importMethod(ALLOC_METHOD, true);
         writer.print(names.forMethod(ALLOC_METHOD)).print("(&")
@@ -983,12 +989,18 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
         }
 
         ValueType type = ValueType.arrayOf(expr.getType());
-        writer.print(names.forMethod(ALLOC_ARRAY_METHOD)).print("(");
-        CodeGeneratorUtil.writeTypeReference(writer, context, includes, type);
-        writer.print(", ");
-        classContext.importMethod(ALLOC_ARRAY_METHOD, true);
-        expr.getLength().acceptVisitor(this);
-        writer.print(")");
+        if (context.isNoGC()) {
+            writer.print("((void) (");
+            expr.getLength().acceptVisitor(this);
+            writer.print("), teavm_noGcAllocation())");
+        } else {
+            writer.print(names.forMethod(ALLOC_ARRAY_METHOD)).print("(");
+            CodeGeneratorUtil.writeTypeReference(writer, context, includes, type);
+            writer.print(", ");
+            classContext.importMethod(ALLOC_ARRAY_METHOD, true);
+            expr.getLength().acceptVisitor(this);
+            writer.print(")");
+        }
 
         if (needParenthesis) {
             writer.print(")");
@@ -1000,6 +1012,12 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     @Override
     public void visit(ArrayFromDataExpr expr) {
         pushLocation(expr.getLocation());
+
+        if (context.isNoGC()) {
+            writer.print("teavm_noGcAllocation()");
+            popLocation(expr.getLocation());
+            return;
+        }
 
         boolean needParenthesis = false;
         if (needsCallSiteId()) {
@@ -1063,6 +1081,12 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     @Override
     public void visit(NewMultiArrayExpr expr) {
         pushLocation(expr.getLocation());
+
+        if (context.isNoGC()) {
+            writer.print("teavm_noGcAllocation()");
+            popLocation(expr.getLocation());
+            return;
+        }
 
         boolean needParenthesis = false;
         if (needsCallSiteId()) {
@@ -1421,10 +1445,18 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
             withCallSite();
         }
 
-        classContext.importMethod(THROW_EXCEPTION_METHOD, true);
-        writer.print(names.forMethod(THROW_EXCEPTION_METHOD)).print("(");
-        statement.getException().acceptVisitor(this);
-        writer.print(")");
+        if (context.isNoGC()) {
+            // teavmc strict no-GC: nothing unwinds. The build check refused any throw reachable from main; one left
+            // in linked library code stops the program if it is ever reached.
+            writer.print("((void) (");
+            statement.getException().acceptVisitor(this);
+            writer.print("), teavm_noGcAbort(6))");
+        } else {
+            classContext.importMethod(THROW_EXCEPTION_METHOD, true);
+            writer.print(names.forMethod(THROW_EXCEPTION_METHOD)).print("(");
+            statement.getException().acceptVisitor(this);
+            writer.print(")");
+        }
 
         if (needParenthesis) {
             writer.print(")");
