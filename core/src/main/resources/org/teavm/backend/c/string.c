@@ -9,13 +9,14 @@
 #endif
 
 int32_t teavm_hashCode(TeaVM_String* string) {
-    int32_t hashCode = INT32_C(0);
+    // unsigned, because the hash overflows on purpose, and signed overflow is undefined behaviour in C
+    uint32_t hashCode = 0;
     int32_t length = string->characters->size;
     char16_t* chars = TEAVM_ARRAY_DATA(string->characters, char16_t);
     for (int32_t i = INT32_C(0); i < length; ++i) {
         hashCode = 31 * hashCode + chars[i];
     }
-    return hashCode;
+    return (int32_t) hashCode;
 }
 
 int32_t teavm_equals(TeaVM_String* first, TeaVM_String* second) {

@@ -20,7 +20,8 @@ static int32_t teavm_vc_classTableCapacity;
 static TeaVM_DynamicClass** teavm_vc_classTable;
 
 static int32_t teavm_vc_computeHash(const char16_t* restrict str) {
-     int32_t hash = 0;
+     // unsigned, because the hash overflows on purpose, and signed overflow is undefined behaviour in C
+     uint32_t hash = 0;
      while (true) {
          char16_t c = *str++;
          if (c == 0) {
@@ -29,9 +30,9 @@ static int32_t teavm_vc_computeHash(const char16_t* restrict str) {
          hash = 31 * hash + c;
      }
 
-     hash = (int32_t) (hash << 16 | ((uint32_t) hash >> 16));
-     hash ^= INT32_C(0xAAAAAAAA);
-     return hash;
+     hash = hash << 16 | hash >> 16;
+     hash ^= UINT32_C(0xAAAAAAAA);
+     return (int32_t) hash;
 }
 
 static bool teavm_vc_streq(const char16_t* restrict a, const char16_t* restrict b) {
