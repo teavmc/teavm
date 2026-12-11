@@ -66,11 +66,14 @@ jobs:
           TESTS: ${{ inputs.tests }}
         run: |
           git log -1 --format='%h %s'
+          # A --tests filter goes to the tests module only: Gradle fails every other module's test task
+          # when the filter matches nothing there.
+          task=test
           filter=()
-          if [ -n "$TESTS" ]; then filter=(--tests "$TESTS"); fi
+          if [ -n "$TESTS" ]; then task=:tests:test; filter=(--tests "$TESTS"); fi
           ./gradlew -Pteavm.tests.js=false -Pteavm.tests.wasm-gc=false -Pteavm.tests.c=true \
             -Pteavm.tests.c.compiler=compile-c-teavmc-ub.sh -Pteavm.tests.c.runWrapper=none \
-            "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" --continue test "${filter[@]}"
+            "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" --continue "$task" "${filter[@]}"
       - name: Summary
         if: always()
         run: |
