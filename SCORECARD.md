@@ -2,9 +2,13 @@
 
 Where each capability stands against the alternatives, with the numbers behind it. Updated by every piece of work; the newest entry wins. Verdicts: **winning**, **comparable**, **losing**, **mixed**, **not measured**.
 
-## Direction (2026-12-10)
+## Direction (2026-12-11)
 
-Threads are proven possible on TeaVM's C backend. The ownership model (thread-owned heaps, no-GC threads, compile-time checks) is decided and not yet built. Nothing is measured yet against C, Rust or the JVM on real work; the first verdicts come from a no-GC compute kernel (colour conversion for a video player), measured against the same kernel in C, Rust, JVM Java with the Vector API, and plain TeaVM.
+The collector stays TeaVM's own, hardened: three memory bugs fixed on this branch, one of which (direct buffers) upstream also fixed on 2026-12-04, after the 0.17.1 release this branch is built on. Strict no-GC and epsilon modes work, and threads without a heap run beside a main thread that has one, checked at compile time. The first real kernel, a video player's colour conversion, runs as fast as the same kernel in C and Rust. It beats plain JVM Java, because the C compiler vectorizes a loop that the JVM's compiler does not. The library is 6 to 8 times the size of the C one and smaller than the Rust one.
+
+Next, in order: follow upstream master, which has C-backend fixes made since 0.17.1; make integer arithmetic defined in the generated C without `-fwrapv`; have the JVM call the kernel library through FFM, as a player calls its engine; run teavmc code on the plain JVM for debugging; then a decode thread feeding a ring buffer, with atomics and locks over native memory.
+
+(2026-12-10: threads proven possible; the ownership model decided; nothing yet measured against C, Rust or the JVM on real work.)
 
 ## Baselines known today
 
@@ -53,7 +57,7 @@ Threads are proven possible on TeaVM's C backend. The ownership model (thread-ow
 - **Heap growth after compaction:** `lastChunk` was left below objects that compaction had moved, so the next heap growth placed free space over live objects and `sweep` looped on a zero-sized chunk. Seen as a stall: 100,000 linked nodes built and dropped per round, 200 rounds never finished in 60 s (Linux and Windows, also at `-O0`). Fixed: 200 rounds in about 0.4 to 0.6 s with the correct checksum.
 - **Heap shrink:** the shrink removed the last free-list entry even when it was not the chunk at the end of the heap. Found in under a second by a heap verifier that now runs after every collection in debug builds (`-DTEAVM_GC_VERIFY=1`).
 - **Direct buffers:** the native memory of a dead `ByteBuffer.allocateDirect` was never freed (a null check written the wrong way round): 2,000 buffers of 1 MiB peaked at 2,006 MB, 70 MB after the fix. Fixing only that check made minor collections free buffers still in use; a stress test and AddressSanitizer caught it, and the second half of the fix closes it.
-- Plain upstream 0.17.1, run alongside every time as the control, still shows all three. Recorded for upstream, not yet offered.
+- Plain upstream 0.17.1, run alongside every time as the control, still shows all three. Upstream master fixed the direct-buffer bug on 2026-12-04 (`6e853f333`, the same two changes), after the 0.17.1 release; the heap-growth and heap-shrink bugs are still in master as of 2026-12-09 (`d65d6714f`). Recorded for upstream, not yet offered.
 - Pause by phase, measured with TeaVM's own statistics: compaction is about two thirds of collection time; the longest pause on these tests is 6 to 7 ms.
 - Verdict against C and Rust: **losing** for upstream TeaVM (memory corruption in the collector); on this branch **not measured** against them, and the collector has few users, so hardening goes on.
 
