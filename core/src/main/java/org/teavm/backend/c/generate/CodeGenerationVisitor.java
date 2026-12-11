@@ -38,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
 import org.teavm.ast.ArrayFromDataExpr;
 import org.teavm.ast.ArrayType;
 import org.teavm.ast.AssignmentStatement;
@@ -155,6 +156,10 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     private Set<IdentifiedStatement> usedAsContinueTarget = new HashSet<>();
     private Map<IdentifiedStatement, Integer> tryDepthByStatements = new HashMap<>();
     private int tryDepth;
+    // teavmc: operands evaluated ahead into temporaries (spillOperands); while the rest of the expression is
+    // printed, a variable with a negative index stands for each
+    private final Map<Integer, String> placeholders = new HashMap<>();
+    private int lastPlaceholder;
 
     static {
         BUFFER_TYPES.put(ByteBuffer.class.getName(), "int8_t");
@@ -196,6 +201,20 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
 
     @Override
     public void visit(BinaryExpr expr) {
+        // && and || are sequenced in C already
+        if (expr.getOperation() == BinaryOperation.AND || expr.getOperation() == BinaryOperation.OR) {
+            visitBinary(expr);
+            return;
+        }
+        List<Expr> operands = new ArrayList<>(List.of(expr.getFirstOperand(), expr.getSecondOperand()));
+        List<Spilled> spilled = spillOperands(operands, i -> operandType(expr.getType()));
+        expr.setFirstOperand(operands.get(0));
+        visitBinary(expr);
+        restoreOperands(operands, spilled);
+        expr.setFirstOperand(operands.get(0));
+    }
+
+    private void visitBinary(BinaryExpr expr) {
         pushLocation(expr.getLocation());
         try {
             switch (expr.getOperation()) {
@@ -493,7 +512,9 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     }
 
     private String getVariableName(int index) {
-        if (index == 0) {
+        if (index < 0) {
+            return placeholders.get(index);
+        } else if (index == 0) {
             return "teavm_this_";
         } else {
             return "teavm_local_" + index;
@@ -574,6 +595,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
         }
 
         pushLocation(expr.getLocation());
+        List<Spilled> spilled = spillOperands(expr.getArguments(), i -> argumentType(expr, i));
 
         if (needsCallSiteId() && isManagedMethodCall(context.getCharacteristics(), expr.getMethod())) {
             needParenthesis = true;
@@ -599,8 +621,88 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
         if (needParenthesis) {
             writer.print(")");
         }
+        restoreOperands(expr.getArguments(), spilled);
 
         popLocation(expr.getLocation());
+    }
+
+    /**
+     * teavmc: Java evaluates operands left to right; C leaves the order of a call's arguments and of an operator's
+     * two operands to the compiler (gcc evaluates call arguments right to left, MSVC operands too). Every operand
+     * that must run before a later operand's call or allocation is evaluated first, in order, into a temporary by the
+     * comma operator, and printed as that temporary. Opens a parenthesis when it spills anything.
+     */
+    private List<Spilled> spillOperands(List<Expr> operands, IntFunction<CVariableType> types) {
+        int last = operands.size() - 1;
+        while (last >= 0 && !SideEffectFinder.hasSideEffect(operands.get(last))) {
+            --last;
+        }
+        List<Spilled> spilled = new ArrayList<>();
+        for (int i = 0; i < last; ++i) {
+            Expr operand = operands.get(i);
+            if (SideEffectFinder.isStable(operand)) {
+                continue;
+            }
+            CVariableType type = types.apply(i);
+            String tmp = allocTemporaryVariable(type);
+            writer.print(spilled.isEmpty() ? "(" : "").print(tmp).print(" = ");
+            operand.acceptVisitor(this);
+            writer.print(", ");
+            VariableExpr placeholder = new VariableExpr();
+            placeholder.setIndex(--lastPlaceholder);
+            placeholders.put(placeholder.getIndex(), tmp);
+            operands.set(i, placeholder);
+            spilled.add(new Spilled(i, operand, type, placeholder.getIndex()));
+        }
+        return spilled;
+    }
+
+    private void restoreOperands(List<Expr> operands, List<Spilled> spilled) {
+        for (int i = spilled.size() - 1; i >= 0; --i) {
+            Spilled entry = spilled.get(i);
+            placeholders.remove(entry.placeholder);
+            operands.set(entry.index, entry.original);
+            freeTemporaryVariable(entry.type);
+        }
+        if (!spilled.isEmpty()) {
+            writer.print(")");
+        }
+    }
+
+    private static CVariableType argumentType(InvocationExpr expr, int index) {
+        MethodReference method = expr.getMethod();
+        int receivers = expr.getArguments().size() - method.parameterCount();
+        return index < receivers ? CVariableType.PTR : typeToCType(method.parameterType(index - receivers));
+    }
+
+    private static CVariableType operandType(OperationType type) {
+        if (type == null) {
+            return CVariableType.PTR;
+        }
+        switch (type) {
+            case LONG:
+                return CVariableType.LONG;
+            case FLOAT:
+                return CVariableType.FLOAT;
+            case DOUBLE:
+                return CVariableType.DOUBLE;
+            default:
+                return CVariableType.INT;
+        }
+    }
+
+    private static final class Spilled {
+        final int index;
+        final Expr original;
+        final CVariableType type;
+        final int placeholder;
+
+        Spilled(int index, Expr original, CVariableType type, int placeholder) {
+            this.index = index;
+            this.original = original;
+            this.type = type;
+            this.placeholder = placeholder;
+        }
     }
 
     private void withCallSite() {
