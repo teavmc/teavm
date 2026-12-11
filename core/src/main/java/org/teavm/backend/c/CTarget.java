@@ -322,11 +322,6 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     }
 
     @Override
-    public void setEntryPoint(String entryPoint, String name) {
-        mainMethodTransformation.setEntryPoint(entryPoint);
-    }
-
-    @Override
     public List<DependencyListener> getDependencyListeners() {
         var listeners = new ArrayList<DependencyListener>(Arrays.asList(new CDependencyListener(),
                 exportDependencyListener, new InteropDependencyListener(), new WeakReferenceDependencyListener()));
@@ -353,6 +348,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     @Override
     public void setEntryPoint(String entryPoint, String name) {
         this.entryPoint = entryPoint;
+        mainMethodTransformation.setEntryPoint(entryPoint);
     }
 
     @Override
