@@ -42,6 +42,8 @@ javac --release 21 -nowarn -cp "$fixed" -d "$out/classes" "$here"/src/nogcexp/*.
 
 cflags="-O2 -fwrapv -ffunction-sections -fdata-sections -Wno-everything"
 ldflags="-Wl,--gc-sections"
+# no-GC threads (Workers) use pthreads outside Windows
+[ -z "$exe" ] && ldflags="$ldflags -pthread"
 
 size_of() { wc -c < "$1" | tr -d ' '; }
 
@@ -224,12 +226,13 @@ if teavm_build AllocLoop "$dir" --gc epsilon --min-heap 4 --max-heap 64; then
     } >> "$report"
 fi
 
-# Step B, first slice: --gc none must build NoAlloc and refuse the programs that allocate.
+# Step B: --gc none must build NoAlloc, Hello and PrintAll (System.out print calls compile to direct writes) and
+# refuse the programs that allocate.
 {
     echo "## No-GC mode (--gc none): the build check"
     echo
 } >> "$report"
-for program in NoAlloc NullAbort Hello AllocLoop; do
+for program in NoAlloc NullAbort Hello PrintAll AllocLoop; do
     dir="$out/none-$program"
     mkdir -p "$dir"
     if teavm_build "$program" "$dir" --gc none --min-heap 4 --max-heap 64 > "$dir/build.log" 2>&1; then
@@ -257,6 +260,49 @@ for program in NoAlloc NullAbort Hello AllocLoop; do
     grep 'no-GC' "$dir/teavm.log" | head -20 | sed 's/^/    /' >> "$report" || true
     echo >> "$report"
 done
+
+# The strict print path must write the same bytes as PrintStream: PrintAll, normal against none.
+{
+    echo "## PrintAll: normal and none print the same bytes"
+    echo
+    if teavm_build PrintAll "$out/print-normal" > /dev/null 2>&1 \
+            && teavm_build PrintAll "$out/print-none" --gc none > /dev/null 2>&1; then
+        "$out/print-normal/PrintAll$exe" > "$out/print-normal/out.bin" 2>&1 || true
+        "$out/print-none/PrintAll$exe" > "$out/print-none/out.bin" 2>&1 || true
+        if cmp -s "$out/print-normal/out.bin" "$out/print-none/out.bin"; then
+            echo "- same, $(size_of "$out/print-none/out.bin") bytes"
+        else
+            echo "- DIFFERENT:"
+            diff <(od -c "$out/print-normal/out.bin") <(od -c "$out/print-none/out.bin") | head -20 | sed "s/^/    /"
+        fi
+    else
+        echo "- build FAILED"
+    fi
+    echo
+} >> "$report"
+
+# Level 2: threads without a heap beside main, which collects meanwhile (Workers, ten runs), and a program that
+# breaks each rule of thread code once (WorkersRefused), which must be refused.
+{
+    echo "## Threads without a heap (Level 2)"
+    echo
+    if teavm_build Workers "$out/workers" > /dev/null 2>&1; then
+        good=0
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            if [ "$(timeout 120 "$out/workers/Workers$exe" 2>&1 | tail -1)" = OK ]; then good=$((good + 1)); fi
+        done
+        echo "- Workers: $good of 10 runs right; one run: $("$out/workers/Workers$exe" 2>&1 | head -1)"
+    else
+        echo "- Workers: build FAILED"
+        tail -20 "$out/workers/teavm.log" "$out/workers/cc.log" 2> /dev/null | sed "s/^/    /"
+    fi
+    if teavm_build WorkersRefused "$out/workers-refused" > /dev/null 2>&1; then
+        echo "- WorkersRefused: BUILT, but must be refused"
+    else
+        echo "- WorkersRefused: refused, $(grep -c "no-GC thread" "$out/workers-refused/teavm.log") messages"
+    fi
+    echo
+} >> "$report"
 
 echo "report: $report"
 cat "$report"

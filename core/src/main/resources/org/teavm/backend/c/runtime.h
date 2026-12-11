@@ -2,6 +2,7 @@
 #include "definitions.h"
 #include "core.h"
 #include "memory.h"
+#include "nogcthreads.h"
 #include "stack.h"
 #include "string.h"
 #include "exceptions.h"

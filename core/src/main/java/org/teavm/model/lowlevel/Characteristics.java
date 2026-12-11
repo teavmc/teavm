@@ -17,6 +17,7 @@ package org.teavm.model.lowlevel;
 
 import com.carrotsearch.hppc.ObjectByteHashMap;
 import com.carrotsearch.hppc.ObjectByteMap;
+import java.util.Set;
 import org.teavm.interop.Address;
 import org.teavm.interop.Function;
 import org.teavm.interop.StaticInit;
@@ -137,6 +138,16 @@ public class Characteristics {
     public boolean isManaged(String className) {
         return !isStructure(className) && !isFunction(className) && !isReflectionSpecial(className)
                 && !className.equals(Address.class.getName());
+    }
+
+    /**
+     * teavmc: methods that are unmanaged without an annotation, because a thread without a heap runs them (the C
+     * backend's no-GC threads).
+     */
+    public void addUnmanagedMethods(Set<? extends MethodReference> methods) {
+        for (MethodReference method : methods) {
+            isManaged.put(method, (byte) 0);
+        }
     }
 
     public boolean isManaged(MethodReference methodReference) {

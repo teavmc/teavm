@@ -38,6 +38,8 @@ import org.teavm.ast.InvocationExpr;
 import org.teavm.ast.decompilation.Decompiler;
 import org.teavm.backend.c.analyze.CDependencyListener;
 import org.teavm.backend.c.analyze.InteropDependencyListener;
+import org.teavm.backend.c.analyze.NoAllocationDependencyListener;
+import org.teavm.backend.c.analyze.NoGcThreadCheck;
 import org.teavm.backend.c.generate.BufferedCodeWriter;
 import org.teavm.backend.c.generate.CNameProvider;
 import org.teavm.backend.c.generate.CallSiteGenerator;
@@ -63,7 +65,6 @@ import org.teavm.backend.c.generators.GeneratorFactory;
 import org.teavm.backend.c.generators.ReferenceQueueGenerator;
 import org.teavm.backend.c.generators.ReflectionGenerator;
 import org.teavm.backend.c.generators.WeakReferenceGenerator;
-import org.teavm.backend.c.analyze.NoAllocationDependencyListener;
 import org.teavm.backend.c.intrinsic.AddressIntrinsic;
 import org.teavm.backend.c.intrinsic.CResourcesIntrinsic;
 import org.teavm.backend.c.intrinsic.ConsoleIntrinsic;
@@ -196,7 +197,8 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     ));
     private static final String[] RUNTIME_FILES = { "core.c", "core.h", "date.c", "date.h", "definitions.h",
             "exceptions.h", "fiber.c", "fiber.h", "file.c", "file.h", "heapdump.c", "heapdump.h", "heaptrace.c",
-            "heaptrace.h", "log.c", "log.h", "memory.c", "memory.h", "references.c", "references.h",
+            "heaptrace.h", "log.c", "log.h", "memory.c", "memory.h", "nogcthreads.c", "nogcthreads.h",
+            "references.c", "references.h",
             "resource.c", "resource.h", "runtime.h", "stack.c", "stack.h", "string.c", "string.h",
             "stringhash.c", "stringhash.h", "time.c", "time.h", "virtcall.c", "virtcall.h",
             "arrayclass.c", "arrayclass.h", "uchar.h", "reflection.c", "reflection.h", "proxy.h"
@@ -229,6 +231,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private boolean epsilonGC;
     private boolean noAllocation;
     private NoAllocationDependencyListener noAllocationCheck;
+    private NoGcThreadCheck noGcThreadCheck;
     private String entryPoint;
     private boolean obfuscated;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
@@ -321,6 +324,9 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
             noAllocationCheck = new NoAllocationDependencyListener(() -> entryPoint);
             listeners.add(noAllocationCheck);
         }
+        // teavmc: the code of no-GC threads (NoGcThreads), found from its Function.get calls
+        noGcThreadCheck = new NoGcThreadCheck(exportDependencyListener::getResolvedMethods, () -> entryPoint);
+        listeners.add(noGcThreadCheck);
         return listeners;
     }
 
@@ -341,6 +347,8 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     public void setController(TeaVMTargetController controller) {
         this.controller = controller;
         characteristics = new Characteristics(controller.getUnprocessedClassSource());
+        // teavmc: code a no-GC thread runs keeps no frame on the main thread's shadow stack
+        characteristics.addUnmanagedMethods(noGcThreadCheck.getThreadMethods());
         classInitializerEliminator = new ClassInitializerEliminator(controller.getUnprocessedClassSource());
         classInitializerTransformer = new ClassInitializerTransformer();
         shadowStackTransformer = new ShadowStackTransformer(characteristics);
@@ -1264,6 +1272,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         files.add("heaptrace.c");
         files.add("log.c");
         files.add("memory.c");
+        files.add("nogcthreads.c");
         files.add("references.c");
         files.add("resource.c");
         files.add("proxy.c");
