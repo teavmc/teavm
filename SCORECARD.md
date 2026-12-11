@@ -64,3 +64,8 @@ Next, in order: follow upstream master, which has C-backend fixes made since 0.1
 ### Defined integer overflow
 - TeaVM's C code writes Java `int` arithmetic as signed C arithmetic, which is undefined behaviour; clang `-O2` miscompiled a linear-congruential loop into wrong results (no threads involved). `-fwrapv` fixes it; a generator fix is the proper cure. Offered upstream separately.
 - Verdict against C: **losing until fixed** (C programmers know the rule; generated code must not break it).
+
+### Following upstream TeaVM (the health number), 2026-12-11
+- `experiment/no-gc` now follows upstream master: merged `d65d6714f` (2026-12-09), 88 commits past the 0.17.1 release it was built on, including the collector fixes made upstream since. Files this fork never changed take master's version, so the 0.17.1 release branch's backports and release-only reverts are not carried.
+- This fork's whole difference from upstream master in the compiler, runtime, class library, interop, tools and tests: 28 files, 1,824 lines added and 119 removed. The rest of the difference is this fork's own folders (`kernel-yuv/`, `nogc-*/`, workflows) and documents.
+- After the merge, TeaVM's own test suite on the C backend: 17,759 tests, 0 failures (GitHub's Linux runner); every teavmc workflow passed (sizes, collector stall and buffers, the kernel audit, 228 runs identical).
