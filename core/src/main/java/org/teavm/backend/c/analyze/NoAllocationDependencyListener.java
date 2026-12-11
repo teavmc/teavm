@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.teavm.callgraph.CallGraph;
 import org.teavm.callgraph.CallGraphNode;
@@ -54,12 +55,15 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
             char[].class, void.class);
 
     private final Supplier<String> entryPoint;
+    private final Supplier<? extends Set<MethodReference>> exported;
     private final Map<MethodReference, MethodReference> parents = new HashMap<>();
     private final Queue<MethodReference> queue = new ArrayDeque<>();
     private int reports;
 
-    public NoAllocationDependencyListener(Supplier<String> entryPoint) {
+    public NoAllocationDependencyListener(Supplier<String> entryPoint,
+            Supplier<? extends Set<MethodReference>> exported) {
         this.entryPoint = entryPoint;
+        this.exported = exported;
     }
 
     @Override
@@ -67,6 +71,10 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
         String mainClass = entryPoint.get();
         enqueue(new MethodReference(mainClass, "<clinit>", ValueType.VOID), null);
         enqueue(new MethodReference(mainClass, "main", ValueType.parse(String[].class), ValueType.VOID), null);
+        // a library's exported functions are entry points too
+        for (MethodReference method : exported.get()) {
+            enqueue(method, null);
+        }
         CallGraph callGraph = agent.getCallGraph();
         while (!queue.isEmpty() && reports < MAX_REPORTS) {
             MethodReference method = queue.remove();

@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 import org.teavm.ast.InvocationExpr;
 import org.teavm.ast.decompilation.Decompiler;
 import org.teavm.backend.c.analyze.CDependencyListener;
+import org.teavm.backend.c.analyze.ExportedMethodsDependencyListener;
 import org.teavm.backend.c.analyze.InteropDependencyListener;
 import org.teavm.backend.c.analyze.NoAllocationDependencyListener;
 import org.teavm.backend.c.analyze.NoGcThreadCheck;
@@ -232,6 +233,7 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     private boolean noAllocation;
     private NoAllocationDependencyListener noAllocationCheck;
     private NoGcThreadCheck noGcThreadCheck;
+    private ExportedMethodsDependencyListener exportedMethods = new ExportedMethodsDependencyListener();
     private String entryPoint;
     private boolean obfuscated;
     private List<CallSiteDescriptor> callSites = new ArrayList<>();
@@ -320,8 +322,10 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
     public List<DependencyListener> getDependencyListeners() {
         var listeners = new ArrayList<DependencyListener>(Arrays.asList(new CDependencyListener(),
                 exportDependencyListener, new InteropDependencyListener(), new WeakReferenceDependencyListener()));
+        listeners.add(exportedMethods);
         if (noAllocation) {
-            noAllocationCheck = new NoAllocationDependencyListener(() -> entryPoint);
+            noAllocationCheck = new NoAllocationDependencyListener(() -> entryPoint,
+                    exportedMethods::getExportedMethods);
             listeners.add(noAllocationCheck);
         }
         // teavmc: the code of no-GC threads (NoGcThreads), found from its Function.get calls
