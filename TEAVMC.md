@@ -12,6 +12,10 @@ To find out how far Java can go in the C world without changing the language: Ja
 
 None of this is a promise. Each piece is built for a real program, measured, and kept only if it holds up (see [SCORECARD.md](SCORECARD.md)).
 
+## Running teavmc code on a plain JVM, to debug it
+
+The same source that TeaVM compiles to C also runs on a JDK 25 JVM with the agent in `interop/jvm` (`-javaagent:teavmc-interop-jvm.jar --enable-native-access=ALL-UNNAMED`): `Address` reads and writes native memory through FFM, `@Import` functions bind through the FFM linker, and `Function.get` and `NoGcThreads` run on platform threads. Every access must fall inside a block that `malloc` handed out, so an overrun stops with a Java stack trace at the line that made it, where the C build crashes without one or writes on silently; a debugger stops inside the code; and the C build of the same source computes the same result. TeaVM reads the original class files, so the C build does not change. It is a first slice: `Structure`, `Address.ofData` and functions passed to C are not done yet. `interop/jvm/check.sh <teavm-cli-all.jar> <out-dir>` builds the agent and runs it end to end.
+
 ## Rules of the fork
 
 - **Audit everything.** Every feature is compared, with numbers, against doing the same thing in C, in Rust, on the JVM (FFM, Vector API) and with GraalVM native image, and against plain TeaVM. If an alternative wins and the gap cannot close, the feature is dropped.

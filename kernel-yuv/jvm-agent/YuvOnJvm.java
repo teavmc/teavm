@@ -64,7 +64,7 @@ public final class YuvOnJvm {
                 checksum = (checksum ^ (out.add(4L * i).getInt() & 0xFFFFFFFFL)) * 1099511628211L;
             }
         }
-        System.out.printf("teavmc kernel on the JVM: checksum=%016x frames=%d seconds=%.1f%n", checksum, FRAMES,
+        System.out.printf("teavmc kernel: checksum=%016x frames=%d seconds=%.1f%n", checksum, FRAMES,
                 (System.nanoTime() - start) / 1e9);
         free(out);
         free(v);
