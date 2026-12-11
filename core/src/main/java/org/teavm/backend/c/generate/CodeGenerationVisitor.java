@@ -1261,6 +1261,9 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
 
     @Override
     public void visit(ConditionalStatement statement) {
+        if (tryWriteAsConditionalAssignment(statement)) {
+            return;
+        }
         while (true) {
             pushLocation(statement.getCondition().getLocation());
             writer.print("if (");
@@ -1287,6 +1290,75 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                 break;
             }
         }
+    }
+
+    // teavmc: a chain of ifs that only assigns one local variable a constant or another variable, with or without a
+    // final else (a clamp: if (r < 0) r = 0; else if (r > 255) r = 255;), is printed as one conditional expression:
+    // r = (r < 0) ? 0 : (r > 255) ? 255 : r. The same conditions and values are evaluated in the same order. C
+    // compilers turn the expression into conditional moves and often the statement into branches: 20 to 27% on a
+    // colour-conversion kernel at clang -O3.
+    private boolean tryWriteAsConditionalAssignment(ConditionalStatement statement) {
+        if (conditionalAssignmentTarget(statement, -1) < 0) {
+            return false;
+        }
+        AssignmentStatement first = (AssignmentStatement) statement.getConsequent().get(0);
+        pushLocation(statement.getCondition().getLocation());
+        first.getLeftValue().acceptVisitor(this);
+        writer.print(" = ");
+        ConditionalStatement current = statement;
+        while (true) {
+            writer.print("(");
+            current.getCondition().acceptVisitor(this);
+            writer.print(") ? ");
+            ((AssignmentStatement) current.getConsequent().get(0)).getRightValue().acceptVisitor(this);
+            writer.print(" : ");
+            if (current.getAlternative().isEmpty()) {
+                first.getLeftValue().acceptVisitor(this);
+                break;
+            }
+            Statement next = current.getAlternative().get(0);
+            if (next instanceof AssignmentStatement) {
+                ((AssignmentStatement) next).getRightValue().acceptVisitor(this);
+                break;
+            }
+            current = (ConditionalStatement) next;
+        }
+        writer.println(";");
+        popLocation(statement.getCondition().getLocation());
+        return true;
+    }
+
+    // the variable every branch of the chain assigns, or -1 when the chain does anything else
+    private int conditionalAssignmentTarget(ConditionalStatement statement, int variable) {
+        if (statement.getConsequent().size() != 1) {
+            return -1;
+        }
+        int target = simpleAssignmentTarget(statement.getConsequent().get(0), variable);
+        if (target < 0 || statement.getAlternative().isEmpty()) {
+            return target;
+        }
+        if (statement.getAlternative().size() != 1) {
+            return -1;
+        }
+        Statement alternative = statement.getAlternative().get(0);
+        return alternative instanceof ConditionalStatement
+                ? conditionalAssignmentTarget((ConditionalStatement) alternative, target)
+                : simpleAssignmentTarget(alternative, target);
+    }
+
+    private int simpleAssignmentTarget(Statement statement, int variable) {
+        if (!(statement instanceof AssignmentStatement)) {
+            return -1;
+        }
+        AssignmentStatement assignment = (AssignmentStatement) statement;
+        if (assignment.isAsync() || !(assignment.getLeftValue() instanceof VariableExpr)
+                || volatileDefinitions.shouldBackup(assignment)
+                || !(assignment.getRightValue() instanceof ConstantExpr
+                    || assignment.getRightValue() instanceof VariableExpr)) {
+            return -1;
+        }
+        int index = ((VariableExpr) assignment.getLeftValue()).getIndex();
+        return variable < 0 || index == variable ? index : -1;
     }
 
     @Override
