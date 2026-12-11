@@ -1,0 +1,73 @@
+# teavmc: TeaVM's own test suite on the C backend, compiled at -O2 instead of upstream's -O0 (PRP 000C, U6):
+# "ubsan" aborts a test at the first undefined behaviour the sanitizer sees (signed overflow, shifts, float to int,
+# division by zero); "o2" has no extra flags, so optimisation can turn undefined behaviour into wrong results.
+# Started by hand; "ref" tests another commit (the compiler script is written by this workflow, so any ref works).
+name: teavmc C tests, undefined behaviour (U6)
+on:
+  push:
+    branches:
+      - 'experiment/no-gc'
+      - 'work/**'
+    paths:
+      - '.github/workflows/teavmc-c-tests-ub.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, branch or tag to test (empty: the branch this runs on)'
+        required: false
+        default: ''
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ubsan, o2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Write the C compiler script
+        run: |
+          flags="-O2"
+          if [ "${{ matrix.mode }}" = ubsan ]; then
+            flags="-O2 -fno-omit-frame-pointer -fsanitize=signed-integer-overflow,shift,float-cast-overflow,integer-divide-by-zero -fno-sanitize-recover=all"
+          fi
+          printf '%s\n' 'export LC_ALL=C' "gcc -std=c11 -g $flags -lrt all.c -I custom-include -o run_test -lm" > tests/compile-c-teavmc-ub.sh
+          chmod +x tests/compile-c-teavmc-ub.sh
+          cat tests/compile-c-teavmc-ub.sh
+      - name: Tests on the C backend
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          git log -1 --format='%h %s'
+          ./gradlew -Pteavm.tests.js=false -Pteavm.tests.wasm-gc=false -Pteavm.tests.c=true \
+            -Pteavm.tests.c.compiler=compile-c-teavmc-ub.sh -Pteavm.tests.c.runWrapper=none \
+            "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" --continue test
+      - name: Summary
+        if: always()
+        run: |
+          echo "mode ${{ matrix.mode }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in tests/build/test-results/test/*.xml; do
+            [ -f "$f" ] || continue
+            grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$f" | head -1
+          done | awk -F'"' '{ t += $2; s += $4; f += $6; e += $8 } END { printf "tests %d, skipped %d, failures %d, errors %d\n", t, s, f, e }' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -l '<failure\|<error' tests/build/test-results/test/*.xml 2> /dev/null | sed 's#.*/TEST-##; s#\.xml$##' \
+            | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+          grep -h -o 'runtime error: [^<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c | sort -rn \
+            | head -50 | tee ub-findings.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c-test-results-${{ matrix.mode }}
+          path: |
+            failed-classes.txt
+            ub-findings.txt
+            tests/build/test-results/test/*.xml
