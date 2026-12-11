@@ -28,7 +28,8 @@ import jdk.incubator.vector.VectorSpecies;
  * The colour-conversion kernel on a plain JVM, for the audit: the same frames, crop, bands and timing as the C
  * harness (yuvbench.c), and the same checksum of the output, so equal checksums mean identical frames.
  *
- * <p>usage: java --add-modules jdk.incubator.vector YuvJvm.java plain|vector threads seconds [random | file.yuv]</p>
+ * <p>usage: java --add-modules jdk.incubator.vector YuvJvm.java plain|pairs|vector threads seconds
+ * [random | file.yuv]</p>
  */
 public final class YuvJvm {
     static final int WIDTH = 1920;
@@ -64,6 +65,30 @@ public final class YuvJvm {
                 g = g < 0 ? 0 : g > 255 ? 255 : g;
                 b = b < 0 ? 0 : b > 255 ? 255 : b;
                 out[outRow + x] = 0xFF000000 | r << 16 | g << 8 | b;
+            }
+        }
+    }
+
+    // the same over pixel pairs (one U and one V sample serve two pixels; cropW even): every index linear in the loop
+    static void pairs(byte[] y, byte[] u, byte[] v, int yStride, int uvStride, int cropX, int cropW, int row0,
+            int row1, int[] out) {
+        for (int row = row0; row < row1; ++row) {
+            int yRow = row * yStride + cropX;
+            int uvRow = (row >> 1) * uvStride + (cropX >> 1);
+            int outRow = row * cropW;
+            for (int p = 0; p < cropW / 2; ++p) {
+                int d = (u[uvRow + p] & 0xFF) - 128;
+                int e = (v[uvRow + p] & 0xFF) - 128;
+                for (int k = 0; k < 2; ++k) {
+                    int c = ((y[yRow + 2 * p + k] & 0xFF) - 16) * 298;
+                    int r = (c + 459 * e + 128) >> 8;
+                    int g = (c - 55 * d - 136 * e + 128) >> 8;
+                    int b = (c + 541 * d + 128) >> 8;
+                    r = r < 0 ? 0 : r > 255 ? 255 : r;
+                    g = g < 0 ? 0 : g > 255 ? 255 : g;
+                    b = b < 0 ? 0 : b > 255 ? 255 : b;
+                    out[outRow + 2 * p + k] = 0xFF000000 | r << 16 | g << 8 | b;
+                }
             }
         }
     }
@@ -157,7 +182,8 @@ public final class YuvJvm {
         int threads = Integer.parseInt(args[1]);
         double seconds = Double.parseDouble(args[2]);
         String input = args.length > 3 ? args[3] : "random";
-        Kernel kernel = name.equals("vector") ? YuvJvm::vector : YuvJvm::plain;
+        Kernel kernel = name.equals("vector") ? YuvJvm::vector
+                : name.equals("pairs") ? YuvJvm::pairs : YuvJvm::plain;
 
         int seed = 12345;
         int framesRead = 0;

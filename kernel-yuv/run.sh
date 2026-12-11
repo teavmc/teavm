@@ -116,18 +116,21 @@ runs="$out/runs.txt"
 for round in $(seq "$ROUNDS"); do
     for input in "${inputs[@]}"; do
         for threads in 1 "$THREADS"; do
-            for f in "${flagsets[@]}"; do
-                (cd "$out" && ./yuvbench$exe "$(native "$out/yuv_c_$f.$lib")" yuv_kernel_c - $threads $SECONDS_EACH \
-                    "$input" | sed "s/^/c_$f /") >> "$runs" || echo "c_$f FAILED" >> "$runs"
-                (cd "$out" && ./yuvbench$exe "$(native "$out/yuv_rust_$f.$lib")" yuv_kernel_rust - $threads \
-                    $SECONDS_EACH "$input" | sed "s/^/rust_$f /") >> "$runs" || echo "rust_$f FAILED" >> "$runs"
-                for mode in none normal; do
-                    (cd "$out" && ./yuvbench$exe "$(native "$out/yuv_teavm_${mode}_$f.$lib")" yuv_kernel_teavmc \
-                        teavm_main $threads $SECONDS_EACH "$input" | sed "s/^/teavm_${mode}_$f /") >> "$runs" \
-                        || echo "teavm_${mode}_$f FAILED" >> "$runs"
+            # each library holds the kernel twice: as written (one pixel a step) and over pixel pairs (_pairs)
+            for form in "" _pairs; do
+                for f in "${flagsets[@]}"; do
+                    (cd "$out" && ./yuvbench$exe "$(native "$out/yuv_c_$f.$lib")" yuv_kernel_c$form - $threads \
+                        $SECONDS_EACH "$input" | sed "s/^/c_$f /") >> "$runs" || echo "c${form}_$f FAILED" >> "$runs"
+                    (cd "$out" && ./yuvbench$exe "$(native "$out/yuv_rust_$f.$lib")" yuv_kernel_rust$form - $threads \
+                        $SECONDS_EACH "$input" | sed "s/^/rust_$f /") >> "$runs" || echo "rust${form}_$f FAILED" >> "$runs"
+                    for mode in none normal; do
+                        (cd "$out" && ./yuvbench$exe "$(native "$out/yuv_teavm_${mode}_$f.$lib")" \
+                            yuv_kernel_teavmc$form teavm_main $threads $SECONDS_EACH "$input" \
+                            | sed "s/^/teavm_${mode}_$f /") >> "$runs" || echo "teavm_${mode}${form}_$f FAILED" >> "$runs"
+                    done
                 done
             done
-            for k in plain vector; do
+            for k in plain pairs vector; do
                 java --add-modules jdk.incubator.vector -cp "$(native "$out/jvm-classes")" YuvJvm $k $threads \
                     $SECONDS_EACH "$input" 2> /dev/null | sed "s/^/jvm /" >> "$runs" || echo "jvm-$k FAILED" >> "$runs"
             done

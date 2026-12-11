@@ -57,4 +57,33 @@ public final class YuvKernel {
             }
         }
     }
+
+    /**
+     * The same conversion over pixel pairs (one U and one V sample serve two pixels; {@code cropW} even), so that
+     * every index is linear in the loop counter and the C compiler vectorizes the loop, as it does for the same C.
+     */
+    @Export(name = "yuv_kernel_teavmc_pairs")
+    public static void convertPairs(Address y, Address u, Address v, int yStride, int uvStride, int cropX, int cropW,
+            int row0, int row1, Address out) {
+        for (int row = row0; row < row1; ++row) {
+            Address yRow = y.add(row * yStride + cropX);
+            Address uRow = u.add((row >> 1) * uvStride + (cropX >> 1));
+            Address vRow = v.add((row >> 1) * uvStride + (cropX >> 1));
+            Address outRow = out.add(row * cropW * 4);
+            for (int p = 0; p < cropW / 2; ++p) {
+                int d = (uRow.add(p).getByte() & 0xFF) - 128;
+                int e = (vRow.add(p).getByte() & 0xFF) - 128;
+                for (int k = 0; k < 2; ++k) {
+                    int c = ((yRow.add(2 * p + k).getByte() & 0xFF) - 16) * 298;
+                    int r = (c + 459 * e + 128) >> 8;
+                    int g = (c - 55 * d - 136 * e + 128) >> 8;
+                    int b = (c + 541 * d + 128) >> 8;
+                    r = r < 0 ? 0 : r > 255 ? 255 : r;
+                    g = g < 0 ? 0 : g > 255 ? 255 : g;
+                    b = b < 0 ? 0 : b > 255 ? 255 : b;
+                    outRow.add((2 * p + k) * 4).putInt(0xFF000000 | r << 16 | g << 8 | b);
+                }
+            }
+        }
+    }
 }
