@@ -11,7 +11,16 @@ on:
       - '.github/workflows/teavmc-nogc-size.yml'
 jobs:
   measure:
-    runs-on: ubuntu-latest
+    # x64, and ARM64, where the hardware reorders memory accesses, so the atomics tests in measure.sh can fail there
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            suffix: ''
+          - runner: ubuntu-24.04-arm
+            suffix: '-arm64'
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -27,15 +36,17 @@ jobs:
           MEASURE_VARIANTS: ''
           RUN_LIMIT: '120'
         run: |
+          command -v clang > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q clang; }
+          uname -m
           clang --version
           bash nogc-experiment/measure.sh "$(ls tools/cli/build/libs/cli-*-all.jar | head -1)" build/nogc
       - name: Summary
         if: always()
-        run: '[ -f build/nogc/report.md ] && cat build/nogc/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+        run: '[ -f build/nogc/report.md ] && { echo "# $(uname -m)"; cat build/nogc/report.md; } >> "$GITHUB_STEP_SUMMARY" || true'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: nogc-step-a
+          name: nogc-step-a${{ matrix.suffix }}
           path: |
             build/nogc/report.md
             build/nogc/*/*.symbols

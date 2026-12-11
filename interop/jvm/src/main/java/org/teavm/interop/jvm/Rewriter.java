@@ -24,19 +24,25 @@ import java.lang.constant.*;
 import java.lang.instrument.ClassFileTransformer;
 import java.nio.charset.StandardCharsets;
 import java.security.ProtectionDomain;
+import java.util.Map;
 
 /**
  * Rewrites classes as the JVM loads them (decisions D2, D4, D5, D6 of PRP 0007's groundwork): calls on
- * {@code Address}, {@code Function} and {@code NoGcThreads} go to this package, reference comparisons compare
- * addresses by number, and {@code native} methods marked {@code @Import} get a body that calls C through FFM.
+ * {@code Address}, {@code Function}, {@code NoGcThreads} and {@code Atomics} go to this package, reference
+ * comparisons compare addresses by number, and {@code native} methods marked {@code @Import} get a body that calls C
+ * through FFM.
  */
 final class Rewriter implements ClassFileTransformer {
     static final String INTEROP = "org/teavm/interop/";
     static final ClassDesc ADDRESS = ClassDesc.of("org.teavm.interop.Address"),
             JVM_ADDRESS = ClassDesc.of("org.teavm.interop.jvm.JvmAddress"),
-            JVM_FUNCTIONS = ClassDesc.of("org.teavm.interop.jvm.JvmFunctions"),
-            JVM_THREADS = ClassDesc.of("org.teavm.interop.jvm.JvmThreads"),
             JVM_IMPORTS = ClassDesc.of("org.teavm.interop.jvm.JvmImports");
+    // static calls on these interop classes go to the method of the same name in the class here
+    static final Map<String, ClassDesc> STATICS = Map.of(
+            INTEROP + "Address", JVM_ADDRESS,
+            INTEROP + "Function", ClassDesc.of("org.teavm.interop.jvm.JvmFunctions"),
+            INTEROP + "c/NoGcThreads", ClassDesc.of("org.teavm.interop.jvm.JvmThreads"),
+            INTEROP + "c/Atomics", ClassDesc.of("org.teavm.interop.jvm.JvmAtomics"));
     static final MethodTypeDesc SAME = MethodTypeDesc.of(CD_boolean, CD_Object, CD_Object);
     static final DirectMethodHandleDesc BOOTSTRAP = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC,
             JVM_IMPORTS, "bootstrap", MethodTypeDesc.of(CD_CallSite, CD_MethodHandles_Lookup, CD_String,
@@ -104,13 +110,9 @@ final class Rewriter implements ClassFileTransformer {
         switch (e) {
             case InvokeInstruction i when owner(i).equals(INTEROP + "Address") && i.opcode() == Opcode.INVOKEVIRTUAL ->
                 b.invokestatic(JVM_ADDRESS, i.name().stringValue(), i.typeSymbol().insertParameterTypes(0, ADDRESS));
-            case InvokeInstruction i when owner(i).equals(INTEROP + "Address") && i.opcode() == Opcode.INVOKESTATIC ->
-                b.invokestatic(JVM_ADDRESS, i.name().stringValue(), i.typeSymbol());
-            case InvokeInstruction i when owner(i).equals(INTEROP + "Function") && i.opcode() == Opcode.INVOKESTATIC ->
-                b.invokestatic(JVM_FUNCTIONS, i.name().stringValue(), i.typeSymbol());
-            case InvokeInstruction i when owner(i).equals(INTEROP + "c/NoGcThreads")
-                    && i.opcode() == Opcode.INVOKESTATIC ->
-                b.invokestatic(JVM_THREADS, i.name().stringValue(), i.typeSymbol());
+            case InvokeInstruction i when i.opcode() == Opcode.INVOKESTATIC
+                    && STATICS.get(owner(i)) instanceof ClassDesc target ->
+                b.invokestatic(target, i.name().stringValue(), i.typeSymbol());
             case BranchInstruction j when j.opcode() == Opcode.IF_ACMPEQ -> {
                 b.invokestatic(JVM_ADDRESS, "same", SAME);
                 b.ifne(j.target());

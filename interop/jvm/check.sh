@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The first slice of running teavmc code on a plain JVM (PRP 0007), in one command: builds the agent, runs
-# nogc-experiment's Workers (Level 2: no-GC threads over native memory) and the colour kernel's own source on the
-# JVM, shows a one-pixel overrun stopped with a Java stack trace, then builds the same kernel driver to C and checks
-# that both give the same checksum.
+# nogc-experiment's Workers and AtomicWorkers (Level 2: no-GC threads over native memory, atomics, a misaligned
+# atomic stopped with a stack trace) and the colour kernel's own source on the JVM, shows a one-pixel overrun stopped
+# with a Java stack trace, then builds the same kernel driver to C and checks that both give the same checksum.
 # usage: check.sh <teavm-cli-all.jar> <out-dir>      env: CC (default clang)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,6 +32,7 @@ bash "$here/build.sh" "$fixed" "$out/agent" > /dev/null
 mkdir -p "$out/classes"
 javac --release 21 -nowarn -cp "$(native "$fixed")" -d "$(native "$out/classes")" \
     "$(native "$repo/nogc-experiment/src/nogcexp/Workers.java")" \
+    "$(native "$repo/nogc-experiment/src/nogcexp/AtomicWorkers.java")" \
     "$(native "$repo/kernel-yuv/teavmc/src/kernelyuv/YuvKernel.java")" \
     "$(native "$repo/kernel-yuv/jvm-agent/YuvOnJvm.java")"
 jvm=(java "-javaagent:$(native "$out/agent/teavmc-interop-jvm.jar")" --enable-native-access=ALL-UNNAMED
@@ -39,6 +40,10 @@ jvm=(java "-javaagent:$(native "$out/agent/teavmc-interop-jvm.jar")" --enable-na
 
 echo "== Workers on the JVM"
 "${jvm[@]}" nogcexp.Workers | tee "$out/workers-jvm.txt"
+echo "== AtomicWorkers on the JVM, then with a misaligned atomic (expected to stop with a stack trace)"
+"${jvm[@]}" nogcexp.AtomicWorkers | tee "$out/atomics-jvm.txt"
+"${jvm[@]}" nogcexp.AtomicWorkers misaligned > "$out/misaligned-jvm.txt" 2>&1 || true
+head -3 "$out/misaligned-jvm.txt"
 echo "== the kernel's source on the JVM"
 "${jvm[@]}" YuvOnJvm | tee "$out/kernel-jvm.txt"
 echo "== the same with a one-pixel overrun (expected to stop with a stack trace)"
@@ -57,6 +62,9 @@ echo "exit $code: $(head -c 300 "$out/overrun-c.txt")"
 
 jvmsum=$(grep -o 'checksum=[0-9a-f]*' "$out/kernel-jvm.txt")
 csum=$(grep -o 'checksum=[0-9a-f]*' "$out/kernel-c.txt")
-grep -q '^OK$' "$out/workers-jvm.txt" && grep -q 'YuvKernel.java' "$out/overrun-jvm.txt" && [ "$jvmsum" = "$csum" ] \
-    && echo "PASS: Workers OK on the JVM, kernel $jvmsum on the JVM and in C, overrun caught on the JVM" \
+grep -q '^OK$' "$out/workers-jvm.txt" && grep -q '^OK$' "$out/atomics-jvm.txt" \
+    && grep -q 'AtomicWorkers.java' "$out/misaligned-jvm.txt" \
+    && grep -q 'YuvKernel.java' "$out/overrun-jvm.txt" && [ "$jvmsum" = "$csum" ] \
+    && echo "PASS: Workers and AtomicWorkers OK on the JVM, misaligned atomic caught, kernel $jvmsum on the JVM" \
+        "and in C, overrun caught on the JVM" \
     || { echo "FAIL"; exit 1; }

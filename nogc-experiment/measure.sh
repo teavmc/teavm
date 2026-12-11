@@ -296,6 +296,43 @@ done
         echo "- Workers: build FAILED"
         tail -20 "$out/workers/teavm.log" "$out/workers/cc.log" 2> /dev/null | sed "s/^/    /"
     fi
+    # atomics over native memory, ten runs; then a control, the same C with every atomic replaced by a plain read and
+    # write, which must come out wrong (lost updates, or a handed-off value read before it was written)
+    if teavm_build AtomicWorkers "$out/atomics" > /dev/null 2>&1; then
+        good=0
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            if [ "$(timeout 120 "$out/atomics/AtomicWorkers$exe" 2>&1 | tail -1)" = OK ]; then good=$((good + 1)); fi
+        done
+        echo "- AtomicWorkers: $good of 10 runs right"
+        control="$out/atomics-control"
+        rm -rf "$control" && cp -r "$out/atomics/c" "$control"
+        echo '#include <stdint.h>' > "$control/plain.h"
+        for t in Int:int32_t Long:int64_t; do
+            n=${t%:*} c=${t#*:}
+            echo "static inline $c plain_get${n}Acquire(void* a) { return *(volatile $c*) a; }"
+            echo "static inline void plain_set${n}Release(void* a, $c v) { *(volatile $c*) a = v; }"
+            echo "static inline int32_t plain_compareAndSet$n(void* a, $c e, $c v) {" \
+                "if (*(volatile $c*) a != e) return 0; *(volatile $c*) a = v; return 1; }"
+            echo "static inline $c plain_getAndAdd$n(void* a, $c d) { $c o = *(volatile $c*) a; *(volatile $c*) a = o + d;" \
+                "return o; }"
+        done >> "$control/plain.h"
+        grep -rl 'teavm_atomic_' "$control/classes" | xargs sed -i 's/teavm_atomic_/plain_/g'
+        if "$CC" $cflags -include "$control/plain.h" -o "$control/control$exe" "$control/all.c" $ldflags -lm \
+                > "$control/cc.log" 2>&1; then
+            wrong=0
+            for i in 1 2 3; do
+                if [ "$(timeout 120 "$control/control$exe" 2>&1 | tail -1)" = MISMATCH ]; then wrong=$((wrong + 1)); fi
+            done
+            echo "- AtomicWorkers control (plain reads and writes): $wrong of 3 runs wrong, as they must be; one run:" \
+                "$(timeout 120 "$control/control$exe" 2>&1 | grep expected | tr '\n' ';')"
+        else
+            echo "- AtomicWorkers control: compile FAILED"
+            head -20 "$control/cc.log" | sed "s/^/    /"
+        fi
+    else
+        echo "- AtomicWorkers: build FAILED"
+        tail -20 "$out/atomics/teavm.log" "$out/atomics/cc.log" 2> /dev/null | sed "s/^/    /"
+    fi
     if teavm_build WorkersRefused "$out/workers-refused" > /dev/null 2>&1; then
         echo "- WorkersRefused: BUILT, but must be refused"
     else
