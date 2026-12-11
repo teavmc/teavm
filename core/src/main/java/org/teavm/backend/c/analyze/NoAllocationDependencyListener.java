@@ -17,6 +17,7 @@ package org.teavm.backend.c.analyze;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -37,6 +38,7 @@ import org.teavm.model.ValueType;
 import org.teavm.model.VariableReader;
 import org.teavm.model.instructions.AbstractInstructionReader;
 import org.teavm.model.instructions.InstructionReader;
+import org.teavm.model.instructions.InvocationType;
 
 /**
  * teavmc's no-GC mode ({@code --gc none}): fails the build when code reachable from {@code main} allocates, throws,
@@ -53,6 +55,7 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
     private static final String RUNTIME_PACKAGE = "org.teavm.runtime.";
     private static final MethodReference STRING_FROM_CHARS = new MethodReference(String.class, "<init>",
             char[].class, void.class);
+    private static final String FUNCTION = "org.teavm.interop.Function";
 
     private final Supplier<String> entryPoint;
     private final Supplier<? extends Set<MethodReference>> exported;
@@ -117,7 +120,24 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
         if (program == null) {
             return;
         }
-        InstructionReader reader = new Scanner(agent, reference);
+        // Function.get(type, class, name) is resolved at compile time (FunctionIntrinsic): the class literals passed
+        // to it create no Class object, so they are not reported
+        Set<Integer> functionArguments = new HashSet<>();
+        InstructionReader arguments = new AbstractInstructionReader() {
+            @Override
+            public void invoke(VariableReader receiver, VariableReader instance, MethodReference callee,
+                    List<? extends VariableReader> args, InvocationType type) {
+                if (callee.getClassName().equals(FUNCTION) && callee.getName().equals("get")) {
+                    for (VariableReader arg : args) {
+                        functionArguments.add(arg.getIndex());
+                    }
+                }
+            }
+        };
+        for (int i = 0; i < program.basicBlockCount(); ++i) {
+            program.basicBlockAt(i).readAllInstructions(arguments);
+        }
+        InstructionReader reader = new Scanner(agent, reference, functionArguments);
         for (int i = 0; i < program.basicBlockCount(); ++i) {
             if (!program.basicBlockAt(i).readTryCatchBlocks().isEmpty()) {
                 report(agent, reference, null, "try/catch");
@@ -144,11 +164,13 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
     private class Scanner extends AbstractInstructionReader {
         private final DependencyAgent agent;
         private final MethodReference method;
+        private final Set<Integer> functionArguments;
         private TextLocation currentLocation;
 
-        Scanner(DependencyAgent agent, MethodReference method) {
+        Scanner(DependencyAgent agent, MethodReference method, Set<Integer> functionArguments) {
             this.agent = agent;
             this.method = method;
+            this.functionArguments = functionArguments;
         }
 
         @Override
@@ -179,7 +201,9 @@ public class NoAllocationDependencyListener extends AbstractDependencyListener {
 
         @Override
         public void classConstant(VariableReader receiver, ValueType cst) {
-            report(agent, method, currentLocation, "class literal");
+            if (!functionArguments.contains(receiver.getIndex())) {
+                report(agent, method, currentLocation, "class literal");
+            }
         }
 
         @Override

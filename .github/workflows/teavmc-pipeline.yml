@@ -1,0 +1,59 @@
+# teavmc: the decode pipeline audit (vision step 3): FFMS2 decodes on a no-GC thread into a lock-free ring, a JVM
+# player takes the frames through FFM at 30 fps; teavmc and plain C builds of the same pipeline, frames compared.
+# On x64 and on ARM64, where the hardware reorders memory accesses and a wrong acquire or release would show.
+name: teavmc decode pipeline
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Length of the test video in seconds (the done criterion is 600)'
+        required: false
+        default: '600'
+  push:
+    branches:
+      - 'experiment/no-gc'
+    paths:
+      - 'decode-pipeline/**'
+      - '.github/workflows/teavmc-pipeline.yml'
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            suffix: ''
+          - runner: ubuntu-24.04-arm
+            suffix: '-arm64'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6
+      - name: FFMS2, ffmpeg and clang
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libffms2-dev ffmpeg clang
+          dpkg -s libffms2-dev | grep -E '^Version'
+      - name: Build the TeaVM CLI
+        run: ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Audit
+        env:
+          VIDEO_SECONDS: ${{ inputs.seconds || '600' }}
+        run: bash decode-pipeline/run.sh "$(ls tools/cli/build/libs/cli-*-all.jar | head -1)" build/pipeline
+      - name: Summary
+        if: always()
+        run: '[ -f build/pipeline/report.md ] && cat build/pipeline/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pipeline${{ matrix.suffix }}
+          path: |
+            build/pipeline/report.md
+            build/pipeline/runs.txt
+            build/pipeline/play-*.txt
+            build/pipeline/*.log

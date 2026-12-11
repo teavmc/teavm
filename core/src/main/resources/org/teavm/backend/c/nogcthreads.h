@@ -4,6 +4,7 @@
 // teavmc: operating-system threads that never touch the garbage-collected heap (org.teavm.interop.c.NoGcThreads)
 extern int64_t teavm_noGcThreadStart(void* entry, void* argument);
 extern void teavm_noGcThreadJoin(int64_t handle);
+extern void teavm_noGcThreadSleep(int32_t millis);
 
 // teavmc: atomic access to native memory shared between threads (org.teavm.interop.c.Atomics). gcc and clang get
 // the orders as named; MSVC's interlocked intrinsics are full barriers, stronger than acquire or release.

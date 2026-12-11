@@ -12,6 +12,7 @@
     #include <windows.h>
 #else
     #include <pthread.h>
+    #include <time.h>
 #endif
 
 typedef struct {
@@ -77,6 +78,17 @@ void teavm_noGcThreadJoin(int64_t handle) {
         memcpy(&thread, &handle, sizeof(thread) < sizeof(handle) ? sizeof(thread) : sizeof(handle));
         if (pthread_join(thread, NULL) != 0) {
             teavm_noGcThreadFail("join");
+        }
+    #endif
+}
+
+void teavm_noGcThreadSleep(int32_t millis) {
+    #if TEAVM_WINDOWS
+        Sleep((DWORD) millis);
+    #else
+        struct timespec rest = { millis / 1000, (long) (millis % 1000) * 1000000L };
+        while (nanosleep(&rest, &rest) != 0) {
+            // interrupted by a signal: sleep the rest
         }
     #endif
 }

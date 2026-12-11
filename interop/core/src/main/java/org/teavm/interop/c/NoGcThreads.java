@@ -54,4 +54,8 @@ public final class NoGcThreads {
     /** Waits until the thread has returned from its method, and releases the handle. */
     @Import(name = "teavm_noGcThreadJoin")
     public static native void join(long handle);
+
+    /** Suspends the calling thread for at least {@code millis} milliseconds. */
+    @Import(name = "teavm_noGcThreadSleep")
+    public static native void sleep(int millis);
 }

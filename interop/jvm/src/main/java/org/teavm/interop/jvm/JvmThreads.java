@@ -49,4 +49,12 @@ public final class JvmThreads {
             Thread.currentThread().interrupt();
         }
     }
+
+    public static void sleep(int millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 }
