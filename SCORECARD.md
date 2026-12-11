@@ -6,7 +6,7 @@ Where each capability stands against the alternatives, with the numbers behind i
 
 The collector stays TeaVM's own, hardened: three memory bugs fixed on this branch, one of which (direct buffers) upstream also fixed on 2026-12-04, after the 0.17.1 release this branch is built on. Strict no-GC and epsilon modes work, and threads without a heap run beside a main thread that has one, checked at compile time. The first real kernel, a video player's colour conversion, runs as fast as the same kernel in C and Rust. It beats plain JVM Java, because the C compiler vectorizes a loop that the JVM's compiler does not. The library is 6 to 8 times the size of the C one and smaller than the Rust one.
 
-Next, in order: follow upstream master, which has C-backend fixes made since 0.17.1; make integer arithmetic defined in the generated C without `-fwrapv`; have the JVM call the kernel library through FFM, as a player calls its engine; run teavmc code on the plain JVM for debugging; then a decode thread feeding a ring buffer, with atomics and locks over native memory.
+Done since, the same day: this branch follows upstream master; integer arithmetic in the generated C is defined without `-fwrapv`, checked by the undefined-behaviour sanitizer over TeaVM's whole test suite; the JVM calls the kernel library through FFM at about 1% cost; and teavmc code runs on a plain JVM for debugging, where an overrun stops at the kernel's line. Next: a decode thread feeding a ring buffer, with atomics and locks over native memory.
 
 (2026-12-10: threads proven possible; the ownership model decided; nothing yet measured against C, Rust or the JVM on real work.)
 
@@ -64,8 +64,11 @@ Next, in order: follow upstream master, which has C-backend fixes made since 0.1
 - Verdict against C and Rust: **losing** for upstream TeaVM (memory corruption in the collector); on this branch **not measured** against them, and the collector has few users, so hardening goes on.
 
 ### Defined integer overflow
-- TeaVM's C code writes Java `int` arithmetic as signed C arithmetic, which is undefined behaviour; clang `-O2` miscompiled a linear-congruential loop into wrong results (no threads involved). `-fwrapv` fixes it; a generator fix is the proper cure. Offered upstream separately.
-- Verdict against C: **losing until fixed** (C programmers know the rule; generated code must not break it).
+- TeaVM's C code writes Java `int` arithmetic as signed C arithmetic, which is undefined behaviour; clang `-O2` miscompiled a linear-congruential loop into wrong results (no threads involved). `-fwrapv` fixes it; a generator fix is the proper cure. Recorded for upstream (U6 in this fork's list), not offered yet.
+- Fixed on this fork, 2026-12-11 (U6): Java `int` and `long` `+ - *` and negation are printed through unsigned types, byte and short narrowing as conversions, and the runtime's own hashes and header unpacking use unsigned arithmetic; `-fwrapv` is gone from every teavmc script. It costs what `-fwrapv` costs, nothing more: the kernel is byte-identical and as fast.
+- TeaVM's own test suite on the C backend at gcc `-O2` without `-fwrapv` (upstream compiles its C tests at `-O0`): upstream master fails 44 tests, 38 of them overflow checks the optimiser deleted (`Math.multiplyExact`, `java.time`'s `safeMultiply`), 6 the gcc CRC bug below; with U6, 17,759 tests and 0 failures, and with the undefined-behaviour sanitizer on (signed overflow, shifts, float to int, division by zero) also 0 failures and no finding (run 48839396002).
+- Two bugs PlantUML met in TeaVM's C (#1411: clang `-O2` makes `Integer.bitCount(0xffffffff)` 30; #1422: gcc `-O2` makes `"" + 0.5` throw) reproduce exactly on upstream and are gone with U6 (workflow `teavmc-ub-repros`, run 48839177426).
+- Verdict against C: **comparable** (the generated code now keeps C's rules, checked by the sanitizer over the whole test suite).
 
 ### Following upstream TeaVM (the health number), 2026-12-11
 - `experiment/no-gc` now follows upstream master: merged `d65d6714f` (2026-12-09), 88 commits past the 0.17.1 release it was built on, including the collector fixes made upstream since. Files this fork never changed take master's version, so the 0.17.1 release branch's backports and release-only reverts are not carried.
