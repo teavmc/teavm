@@ -37,14 +37,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           java-version: 25
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Write the C compiler script
         run: |
           flags="-O2 ${{ inputs.extra_cflags }}"
@@ -84,7 +84,7 @@ jobs:
             | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
           grep -h -o 'runtime error: [^<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c | sort -rn \
             | head -50 | tee ub-findings.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: c-test-results-${{ matrix.mode }}
@@ -92,7 +92,7 @@ jobs:
             failed-classes.txt
             ub-findings.txt
             tests/build/test-results/test/*.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && inputs.keep_c == 'true'
         with:
           name: generated-c-${{ matrix.mode }}

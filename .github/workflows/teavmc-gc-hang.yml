@@ -39,8 +39,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         if: startsWith(matrix.source, 'upstream')
         with:
           repository: konsoletyper/teavm
@@ -57,11 +57,11 @@ jobs:
           for x in $patches; do tr -d '\r' < $p/$x.patch | git apply --cached; done
           git checkout -- core
           git diff --cached --stat
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           java-version: 25
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Build the TeaVM CLI
         run: |
           [ -d upstream ] && cd upstream
@@ -81,7 +81,7 @@ jobs:
       - name: Summary
         if: always()
         run: '[ -f build/gc-hang/report.md ] && cat build/gc-hang/report.md >> "$GITHUB_STEP_SUMMARY" || true'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gc-hang-${{ matrix.os }}-${{ matrix.source }}

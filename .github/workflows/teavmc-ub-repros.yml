@@ -26,18 +26,18 @@ jobs:
     # the control is expected to differ from the JVM; only the tested side decides the run's result
     continue-on-error: ${{ matrix.side == 'control' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: scripts
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.side == 'control' && 'experiment/no-gc' || inputs.ref || github.sha }}
           path: teavm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           java-version: 25
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Build the TeaVM CLI
         working-directory: teavm
         run: ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
@@ -48,7 +48,7 @@ jobs:
         run: |
           echo "side ${{ matrix.side }}" >> "$GITHUB_STEP_SUMMARY"
           [ -f build/ub-repros/report.md ] && cat build/ub-repros/report.md >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ub-repros-${{ matrix.side }}

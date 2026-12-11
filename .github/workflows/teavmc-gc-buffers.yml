@@ -27,18 +27,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         if: matrix.source == 'upstream-master'
         with:
           repository: konsoletyper/teavm
           ref: ${{ inputs.upstream_ref || 'd65d6714f5950c115a06a9693c441a3f327741de' }}
           path: upstream
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           java-version: 25
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Build the TeaVM CLI
         run: |
           [ -d upstream ] && cd upstream
@@ -54,7 +54,7 @@ jobs:
       - name: Summary
         if: always()
         run: '[ -f build/buffers/report.md ] && cat build/buffers/report.md >> "$GITHUB_STEP_SUMMARY" || true'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: buffers-${{ matrix.os }}-${{ matrix.source }}
