@@ -18,7 +18,7 @@ on:
         default: "clang"
       extra_cflags:
         description: "Extra C flags, or none"
-        default: "-fwrapv"
+        default: "none"
   push:
     branches:
       - 'experiment/no-gc'
@@ -72,7 +72,7 @@ jobs:
       - name: Run
         env:
           CC: ${{ inputs.cc || 'clang' }}
-          EXTRA_CFLAGS: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_cflags || '-fwrapv' }}
+          EXTRA_CFLAGS: ${{ github.event_name == 'workflow_dispatch' && inputs.extra_cflags || 'none' }}
         run: |
           if [ "$EXTRA_CFLAGS" = none ]; then export EXTRA_CFLAGS=; fi
           src=.

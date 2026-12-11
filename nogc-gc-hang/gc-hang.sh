@@ -3,7 +3,7 @@
 # The teavmc jobs build with the lastChunk fix in GC.java; the upstream jobs are the control.
 #
 # usage: gc-hang.sh <teavm-cli-all.jar> <teavm-source-dir> <out-dir>
-# env:   CC (default clang), RUN_LIMIT (seconds, default 60), EXTRA_CFLAGS (default -fwrapv; set empty for none)
+# env:   CC (default clang), RUN_LIMIT (seconds, default 60), EXTRA_CFLAGS (default none)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +12,7 @@ repo=$(cd "$2" && pwd)
 out=$3
 CC=${CC:-clang}
 RUN_LIMIT=${RUN_LIMIT:-60}
-EXTRA_CFLAGS=${EXTRA_CFLAGS--fwrapv}
+EXTRA_CFLAGS=${EXTRA_CFLAGS-}
 exe=""
 libs="-lm"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe"; libs="" ;; esac

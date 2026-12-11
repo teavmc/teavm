@@ -182,8 +182,9 @@ static inline void teavm_initializeClass(TeaVM_Class* cls, void (*initializer)()
 #define TEAVM_ADDRESS_ADD(address, offset) ((void *) ((char *) (address) + (offset)))
 #define TEAVM_STRUCTURE_ADD(structure, address, offset) (((structure*) (address)) + offset)
 
-#define TEAVM_TO_BYTE(i) ((((i) << 24) >> 24))
-#define TEAVM_TO_SHORT(i) ((((i) << 16) >> 16))
+// a conversion, not a left shift: shifting a value into the sign bit is undefined behaviour in C
+#define TEAVM_TO_BYTE(i) ((int32_t) (int8_t) (i))
+#define TEAVM_TO_SHORT(i) ((int32_t) (int16_t) (i))
 #define TEAVM_TO_CHAR(i) ((char16_t) (i))
 
 #define TEAVM_PACK_MONITOR(ref) (((int32_t) ((uintptr_t) (ref) - (uintptr_t) teavm_gc_heapAddress) / sizeof(int)) \

@@ -72,7 +72,7 @@ for f in "${flagsets[@]}"; do
     build_ms[rust_$f]=$(ms $t)
 done
 
-# teavmc strict no-GC, and plain TeaVM with its collector: the same Java source; TeaVM's C needs -fwrapv
+# teavmc strict no-GC, and plain TeaVM with its collector: the same Java source; TeaVM's C needs no extra flags (since U6, Java int and long arithmetic is printed through unsigned types)
 mkdir -p "$out/java-classes"
 javac --release 21 -nowarn -cp "$(native "$fixed")" -d "$(native "$out/java-classes")" \
     "$(native "$here/teavmc/src/kernelyuv/YuvKernel.java")"
@@ -85,7 +85,7 @@ for mode in none normal; do
     java_ms=$(ms $t)
     for f in "${flagsets[@]}"; do
         t=$(date +%s%N)
-        "$CC" $(cflags_for $f) -fwrapv -Wno-everything -shared -fPIC -o "$out/yuv_teavm_${mode}_$f.$lib" \
+        "$CC" $(cflags_for $f) -Wno-everything -shared -fPIC -o "$out/yuv_teavm_${mode}_$f.$lib" \
             "$out/teavm-$mode/all.c" -lm $ldl
         build_ms[teavm_${mode}_$f]=$(( java_ms + $(ms $t) ))
     done
@@ -148,7 +148,7 @@ lines() { grep -v '^\s*$' "$1" | grep -v '^\s*//' | grep -v '^\s*\*' | grep -v '
     echo "- Rust: $("$CARGO" --version 2> /dev/null), target ${rust_target:-host}"
     echo "- JVM: $(java -version 2>&1 | head -1)"
     echo "- TeaVM: $(cd "$repo" && git log -1 --format='%h %s' 2> /dev/null || echo '?')"
-    echo "- flag sets: O2 = -O2; O3n = -O3 -march=native (Rust: opt-level 3, plus target-cpu=native for O3n); TeaVM's C also gets -fwrapv"
+    echo "- flag sets: O2 = -O2; O3n = -O3 -march=native (Rust: opt-level 3, plus target-cpu=native for O3n)"
     echo "- runs: $ROUNDS rounds x ${SECONDS_EACH}s, 1 and $THREADS threads; the median fps of the rounds is shown"
     echo
     echo "## Build, size, lines"

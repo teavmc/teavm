@@ -34,7 +34,7 @@ java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner nogcexp.BufferStress -t c -d
 build() { # <name> <C flags...>
     local name=$1
     shift
-    "$CC" "$@" -g -fwrapv -w -o "$name$exe" c-buf/all.c $libs > "$name.cc.log" 2>&1
+    "$CC" "$@" -g -w -o "$name$exe" c-buf/all.c $libs > "$name.cc.log" 2>&1
 }
 
 run() { # <name> <part> <rounds>
@@ -87,7 +87,7 @@ if grep -q teavm_gcVerifyFailed c-buf/memory.c; then
         java -Xmx768m -cp cli.jar org.teavm.cli.TeaVMRunner "nogcexp.$program" -t c -d "c-s$program" -O 2 \
             --min-heap 4 --max-heap 256 -p classes cli.jar > "s$program.teavm.log" 2>&1 \
             || { echo "- $program: TeaVM failed" >> "$report"; continue; }
-        "$CC" -O2 -g -fwrapv -w -DTEAVM_GC_STATS=1 -o "s$program$exe" "c-s$program/all.c" $libs \
+        "$CC" -O2 -g -w -DTEAVM_GC_STATS=1 -o "s$program$exe" "c-s$program/all.c" $libs \
             > "s$program.cc.log" 2>&1 || { echo "- $program: C build failed" >> "$report"; continue; }
         timeout "$RUN_LIMIT" "./s$program$exe" "$@" > "s$program.stats.log" 2>&1 || true
         awk -v name="$program $*" '

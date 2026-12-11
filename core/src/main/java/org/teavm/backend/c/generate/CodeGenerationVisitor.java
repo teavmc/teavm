@@ -267,6 +267,25 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                     writer.print(")");
                     return;
 
+                case ADD:
+                case SUBTRACT:
+                case MULTIPLY: {
+                    // Java wraps on overflow, while signed overflow is undefined behaviour in C:
+                    // compute in the unsigned type, then convert back
+                    if (expr.getType() != OperationType.INT && expr.getType() != OperationType.LONG) {
+                        break;
+                    }
+                    var type = expr.getType() == OperationType.LONG ? "int64_t" : "int32_t";
+                    var op = expr.getOperation() == BinaryOperation.ADD ? " + "
+                            : expr.getOperation() == BinaryOperation.SUBTRACT ? " - " : " * ";
+                    writer.print("((" + type + ") ((u" + type + ") ");
+                    expr.getFirstOperand().acceptVisitor(this);
+                    writer.print(op + "(u" + type + ") ");
+                    expr.getSecondOperand().acceptVisitor(this);
+                    writer.print("))");
+                    return;
+                }
+
                 case MODULO: {
                     switch (expr.getType()) {
                         case FLOAT:
@@ -395,10 +414,18 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                 writer.print(")");
                 break;
             case NEGATE:
-                writer.print("(");
-                writer.print("-");
-                expr.getOperand().acceptVisitor(this);
-                writer.print(")");
+                if (expr.getType() == OperationType.INT || expr.getType() == OperationType.LONG) {
+                    // negating the minimum value overflows: negate in the unsigned type, as Java wraps
+                    var type = expr.getType() == OperationType.LONG ? "int64_t" : "int32_t";
+                    writer.print("((" + type + ") -(u" + type + ") ");
+                    expr.getOperand().acceptVisitor(this);
+                    writer.print(")");
+                } else {
+                    writer.print("(");
+                    writer.print("-");
+                    expr.getOperand().acceptVisitor(this);
+                    writer.print(")");
+                }
                 break;
             case LENGTH:
                 writer.print("TEAVM_ARRAY_LENGTH(");

@@ -40,7 +40,7 @@ rm -rf "$work"
 
 javac --release 21 -nowarn -cp "$fixed" -d "$out/classes" "$here"/src/nogcexp/*.java
 
-cflags="-O2 -fwrapv -ffunction-sections -fdata-sections -Wno-everything"
+cflags="-O2 -ffunction-sections -fdata-sections -Wno-everything"
 ldflags="-Wl,--gc-sections"
 # no-GC threads (Workers) use pthreads outside Windows
 [ -z "$exe" ] && ldflags="$ldflags -pthread"
