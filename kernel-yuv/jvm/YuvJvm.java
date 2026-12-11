@@ -28,8 +28,9 @@ import jdk.incubator.vector.VectorSpecies;
  * The colour-conversion kernel on a plain JVM, for the audit: the same frames, crop, bands and timing as the C
  * harness (yuvbench.c), and the same checksum of the output, so equal checksums mean identical frames.
  *
- * <p>usage: java --add-modules jdk.incubator.vector YuvJvm.java plain|pairs|vector threads seconds
- * [random | file.yuv]</p>
+ * <p>usage: java --add-modules jdk.incubator.vector YuvJvm plain|pairs|vector threads seconds [random | file.yuv]<br>
+ * through FFM (YuvFfm): YuvJvm ffm-native|ffm-heap threads seconds random|file.yuv library symbol init|- label<br>
+ * the cost of one call: YuvJvm callcost library symbol-of-an-empty-function</p>
  */
 public final class YuvJvm {
     static final int WIDTH = 1920;
@@ -43,9 +44,12 @@ public final class YuvJvm {
     static final byte[][] V = new byte[FRAMES][];
     static final int[][] OUT = new int[FRAMES][];
 
+    // converts rows row0 to row1 - 1 of frame f into OUT[f], or into the kernel's own buffer until collect()
     interface Kernel {
-        void convert(byte[] y, byte[] u, byte[] v, int yStride, int uvStride, int cropX, int cropW, int row0,
-                int row1, int[] out);
+        void convert(int f, int row0, int row1);
+
+        default void collect() {
+        }
     }
 
     static void plain(byte[] y, byte[] u, byte[] v, int yStride, int uvStride, int cropX, int cropW, int row0,
@@ -157,7 +161,7 @@ public final class YuvJvm {
                 long done = 0;
                 while (!stop.get()) {
                     for (int f = 0; f < FRAMES; ++f) {
-                        kernel.convert(Y[f], U[f], V[f], WIDTH, WIDTH / 2, CROP_X, CROP_W, row0, row1, OUT[f]);
+                        kernel.convert(f, row0, row1);
                         done += row1 - row0;
                     }
                 }
@@ -179,11 +183,13 @@ public final class YuvJvm {
 
     public static void main(String[] args) throws Exception {
         String name = args[0];
+        if (name.equals("callcost")) {
+            YuvFfm.callCost(args[1], args[2]);
+            return;
+        }
         int threads = Integer.parseInt(args[1]);
         double seconds = Double.parseDouble(args[2]);
         String input = args.length > 3 ? args[3] : "random";
-        Kernel kernel = name.equals("vector") ? YuvJvm::vector
-                : name.equals("pairs") ? YuvJvm::pairs : YuvJvm::plain;
 
         int seed = 12345;
         int framesRead = 0;
@@ -222,14 +228,26 @@ public final class YuvJvm {
             file.close();
         }
 
-        for (int f = 0; f < FRAMES; ++f) {
-            kernel.convert(Y[f], U[f], V[f], WIDTH, WIDTH / 2, CROP_X, CROP_W, 0, HEIGHT, OUT[f]);
+        Kernel kernel = switch (name) {
+            case "plain" -> (f, r0, r1) -> plain(Y[f], U[f], V[f], WIDTH, WIDTH / 2, CROP_X, CROP_W, r0, r1, OUT[f]);
+            case "pairs" -> (f, r0, r1) -> pairs(Y[f], U[f], V[f], WIDTH, WIDTH / 2, CROP_X, CROP_W, r0, r1, OUT[f]);
+            case "vector" -> (f, r0, r1) -> vector(Y[f], U[f], V[f], WIDTH, WIDTH / 2, CROP_X, CROP_W, r0, r1, OUT[f]);
+            case "ffm-native", "ffm-heap" -> new YuvFfm(name, args[4], args[5], args[6]);
+            default -> throw new IllegalArgumentException("unknown kernel " + name);
+        };
+        if (name.startsWith("ffm-")) {
+            name = name + "-" + args[7];
         }
+        for (int f = 0; f < FRAMES; ++f) {
+            kernel.convert(f, 0, HEIGHT);
+        }
+        kernel.collect();
         long whole = checksum();
         run(kernel, threads, 2); // warm-up: the JIT compiles the kernel at full optimisation
         long start = System.nanoTime();
         long rows = run(kernel, threads, seconds);
         double elapsed = (System.nanoTime() - start) / 1e9;
+        kernel.collect();
         long timed = checksum();
         double frames = (double) rows / HEIGHT;
         System.out.printf("jvm-%s threads=%d fps=%.1f thread_ns_per_pixel=%.3f frames=%.0f seconds=%.2f input=%s "

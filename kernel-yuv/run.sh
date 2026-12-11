@@ -3,7 +3,8 @@
 # TeaVM (the same Java source with its collector), and on the JVM (scalar and Vector API). Builds each, records
 # size, build time and lines, then measures frames per second on 1 and N threads, in interleaved rounds, on random
 # frames and on realistic ones (ffmpeg's testsrc2 with noise, when ffmpeg is on the path). Every run first checks
-# every output byte against the harness's reference; the JVM runs print the same checksum instead.
+# every output byte against the harness's reference; the JVM runs print the same checksum instead. The JVM also
+# calls the C and teavmc libraries through FFM (jvm/YuvFfm.java), and the cost of one such call is measured.
 #
 # usage: run.sh <teavm-cli-all.jar> <out-dir>
 # env:   CC (default clang), STRIP (default strip, or llvm-strip), CARGO (default cargo), THREADS (default 8),
@@ -95,7 +96,8 @@ done
 mkdir -p "$out/jvm-classes"
 t=$(date +%s%N)
 javac -nowarn --add-modules jdk.incubator.vector -d "$(native "$out/jvm-classes")" \
-    "$(native "$here/jvm/YuvJvm.java")" 2> /dev/null
+    "$(native "$here/jvm/YuvJvm.java")" "$(native "$here/jvm/YuvFfm.java")" 2> /dev/null
+jvm=(java --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED -cp "$(native "$out/jvm-classes")" YuvJvm)
 build_ms[jvm]=$(ms $t)
 
 for f in "$out"/*.$lib; do
@@ -131,12 +133,27 @@ for round in $(seq "$ROUNDS"); do
                 done
             done
             for k in plain pairs vector; do
-                java --add-modules jdk.incubator.vector -cp "$(native "$out/jvm-classes")" YuvJvm $k $threads \
-                    $SECONDS_EACH "$input" 2> /dev/null | sed "s/^/jvm /" >> "$runs" || echo "jvm-$k FAILED" >> "$runs"
+                "${jvm[@]}" $k $threads $SECONDS_EACH "$input" 2> /dev/null | sed "s/^/jvm /" >> "$runs" \
+                    || echo "jvm-$k FAILED" >> "$runs"
+            done
+            # the JVM calling the libraries through FFM, as a player calls its engine: frames in native memory
+            # (ffm-native), or the Java arrays passed by a critical call (ffm-heap); O2 builds of C and teavmc
+            for form in "" _pairs; do
+                for call in "ffm-native c yuv_c_O2 yuv_kernel_c -" \
+                        "ffm-native teavmc yuv_teavm_none_O2 yuv_kernel_teavmc teavm_main" \
+                        "ffm-heap teavmc yuv_teavm_none_O2 yuv_kernel_teavmc teavm_main"; do
+                    read -r mode key file symbol init <<< "$call"
+                    [ $mode = ffm-heap ] && [ -n "$form" ] && continue
+                    "${jvm[@]}" $mode $threads $SECONDS_EACH "$input" "$(native "$out/$file.$lib")" "$symbol$form" \
+                        $init "${key}_O2$form" 2> /dev/null | sed "s/^/jvm /" >> "$runs" \
+                        || echo "jvm-$mode-${key}_O2$form FAILED" >> "$runs"
+                done
             done
         done
     done
 done
+
+"${jvm[@]}" callcost "$(native "$out/yuv_c_O2.$lib")" yuv_noop 2> /dev/null >> "$runs" || echo "callcost FAILED" >> "$runs"
 
 lines() { grep -v '^\s*$' "$1" | grep -v '^\s*//' | grep -v '^\s*\*' | grep -v '^\s*/\*' | wc -l | tr -d ' '; }
 {
@@ -178,6 +195,10 @@ lines() { grep -v '^\s*$' "$1" | grep -v '^\s*//' | grep -v '^\s*\*' | grep -v '
             echo
         done
     done
+    echo "## The cost of one call from the JVM through FFM (an empty C function)"
+    echo
+    grep '^callcost' "$runs" | sed 's/^callcost /- /'
+    echo
     if grep -q FAILED "$runs"; then echo "## Failures"; echo; grep FAILED "$runs" | sed 's/^/- /'; fi
 } > "$report"
 echo "report: $report"

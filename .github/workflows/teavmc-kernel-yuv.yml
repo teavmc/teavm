@@ -43,3 +43,9 @@ jobs:
             build/kernel-yuv/report.md
             build/kernel-yuv/runs.txt
             build/kernel-yuv/teavm-*.log
+      # the CLI this audit used, so the same compiler can run the audit on another machine (Windows, locally)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teavm-cli
+          path: tools/cli/build/libs/cli-*-all.jar
+          retention-days: 7

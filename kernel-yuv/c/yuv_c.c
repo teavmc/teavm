@@ -56,3 +56,7 @@ KERNEL_EXPORT void yuv_kernel_c_pairs(const uint8_t* y, const uint8_t* u, const 
         }
     }
 }
+
+// An empty function, so a caller can measure what one call costs (the JVM through FFM).
+KERNEL_EXPORT void yuv_noop(void) {
+}
