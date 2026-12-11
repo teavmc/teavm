@@ -59,9 +59,9 @@ teavm() { # <main class> <dir> <options...>
 
 echo "== the ring alone: RingCheck, three runs"
 teavm pipeline.RingCheck "$out/ringcheck"
-"$CC" -O2 -w -o "$out/ringcheck$exe" "$out/ringcheck/all.c" $ldl -lm
+"$CC" -O2 -w -o "$out/ringcheck-bin$exe" "$out/ringcheck/all.c" $ldl -lm
 ring=""
-for i in 1 2 3; do ring="$ring$(timeout 120 "$out/ringcheck$exe" | tail -1) "; done
+for i in 1 2 3; do ring="$ring$(timeout 120 "$out/ringcheck-bin$exe" | tail -1) "; done
 echo "$ring"
 
 echo "== test video: testsrc2, 1280x720, 30 fps, $VIDEO_SECONDS s"
