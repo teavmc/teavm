@@ -18,7 +18,8 @@ import static java.lang.foreign.ValueLayout.*;
 
 /**
  * Plays an av-pipeline library (teavmc or C, the same exports) through FFM, the video following the audio clock: frame
- * n is shown when the sample frames heard (handed to the device less its buffer) reach n / fps. A frame not in the ring then is late; the
+ * n is shown when the sample frames heard (handed to the device less its buffer) reach n / fps. A frame not in the
+ * ring then is late; the
  * drift is the clock at the moment a frame is shown minus the frame's time.
  * usage: java --enable-native-access=ALL-UNNAMED ClockPlayer.java library init-symbol-or-minus video
  *        [seconds (0: all)] [video slots (8)] [audio slots (32)] [device: null or default] [volume (0)]
@@ -133,7 +134,8 @@ public final class ClockPlayer {
             ++shown;
             release.invokeExact(p);
         }
-        var clockAhead = (((long) played.invokeExact(a) - latency) / (double) rate - (System.nanoTime() - start) / 1e9) * 1000;
+        var heard = (long) played.invokeExact(a) - latency;
+        var clockAhead = (heard / (double) rate - (System.nanoTime() - start) / 1e9) * 1000;
         // the rest of the track, so that every sample is handed to the device
         var ended = System.nanoTime();
         while (seconds <= 0 && (long) played.invokeExact(a) < total) {
@@ -148,7 +150,8 @@ public final class ClockPlayer {
         var videoWaits = (long) close.invokeExact(p, message, 1024);
         var callbacks = stats.getAtIndex(JAVA_LONG, 0);
         var dropouts = stats.getAtIndex(JAVA_LONG, 1);
-        System.out.printf("video %dx%d at %d/%d fps, %d frames; audio %d Hz, %d sample frames; %s, period %d, latency %d; "
+        System.out.printf("video %dx%d at %d/%d fps, %d frames; audio %d Hz, %d sample frames; %s, period %d, "
+                + "latency %d; "
                 + "opened and indexed in %d ms%n", width, height, fpsNum, fpsDen, frames, rate, total, backend,
                 period, latency, openMs);
         System.out.printf("shown=%d late=%d worst_late_ms=%.1f out_of_order=%d checksum=%016x audio_checksum=%016x "
