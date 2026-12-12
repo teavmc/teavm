@@ -24,8 +24,8 @@ BUILDS=${BUILDS:-teavmc c}
 TEAVM_JVM_MAX=${TEAVM_JVM_MAX:-768m}
 MA_VERSION=0.11.26
 MA_SHA256=6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e
-exe="" lib=so libs="-pthread -ldl -lm"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" lib=dll libs="" ;; esac
+exe="" lib=so libs="-pthread -ldl -lm" threads="-pthread"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=".exe" lib=dll libs="" threads="" ;; esac
 native() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) cygpath -w "$1" ;; *) printf '%s' "$1" ;; esac; }
 inc=() link=(-lffms2)
 if [ -n "$FFMS2_DIR" ]; then
@@ -62,7 +62,7 @@ ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=30" \
     -t "$VIDEO_SECONDS" -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 60 -c:a aac -b:a 128k "$out/test.mp4"
 
 echo "== libraries"
-cflags="-O2 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden"
+cflags="-O2 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden $threads"
 "$CC" $cflags -w -I "$out/miniaudio" -I "$here/audio" -c "$here/audio/audio_out.c" -o "$out/audio_out.o"
 java -Xmx"$TEAVM_JVM_MAX" -cp "$(native "$fixed")" org.teavm.cli.TeaVMRunner pipeline.Audio -t c \
     -d "$(native "$out/teavmc")" -O 2 --gc none --min-heap 4 --max-heap 64 -e teavm_main \
