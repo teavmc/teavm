@@ -51,7 +51,12 @@ jobs:
             CFLAGS="$CFLAGS -DTEAVM_WASM_GUARD=1"
           fi
           echo "cflags=$CFLAGS" | tee -a "$GITHUB_OUTPUT"
-          if [ "$EVENT" = push ] && ! printf '%s' "$MESSAGE" | grep -qF '[wasm-full]'; then
+          # [wasm-tests: A B] in a pushed commit's message runs only those test filters
+          picked=$(printf '%s' "$MESSAGE" | sed -n 's/.*\[wasm-tests: \([^]]*\)\].*/\1/p' | head -1)
+          if [ "$EVENT" = push ] && [ -n "$picked" ]; then
+            TESTS="$picked"
+          fi
+          if [ "$EVENT" = push ] && [ -z "$picked" ] && ! printf '%s' "$MESSAGE" | grep -qF '[wasm-full]'; then
             shards='["SMOKE"]'
           elif [ -n "$TESTS" ]; then
             shards=$(jq -cn --arg t "$TESTS" '[$t]')
@@ -127,6 +132,9 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
           grep -l '<failure\|<error' tests/build/test-results/test/*.xml 2> /dev/null | sed 's#.*/TEST-##; s#\.xml$##' \
             | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+          # the generated C and run_test.wasm of each failed class, to rerun the very module locally
+          while read -r c; do d="tests/build/teavm-tests/c/$(echo "$c" | tr . /)"; [ -d "$d" ] && echo "$d"; done < failed-classes.txt > failed-dirs.txt || true
+          if [ -s failed-dirs.txt ]; then tar -czf failed-c.tar.gz --exclude='*.o' -T failed-dirs.txt; ls -la failed-c.tar.gz; fi
           grep -h -o 'WebAssembly run failed ([^)<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c \
             | sort -rn | head -30 | tee wasm-failures.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
           echo "functions Endive ran interpreted (too large to compile): $(grep -h -o "using interpreted mode for WASM function index: [0-9]* (name: [^)]*" tests/build/test-results/test/*.xml 2> /dev/null | sed "s/.*name: //" | sort -u | wc -l)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -137,4 +145,5 @@ jobs:
           path: |
             failed-classes.txt
             wasm-failures.txt
+            failed-c.tar.gz
             tests/build/test-results/test/*.xml

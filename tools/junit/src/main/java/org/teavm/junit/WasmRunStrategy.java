@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -34,6 +35,7 @@ import run.endive.runtime.HostFunction;
 import run.endive.runtime.Instance;
 import run.endive.runtime.Machine;
 import run.endive.runtime.Store;
+import run.endive.runtime.WasmException;
 import run.endive.wasi.WasiExitException;
 import run.endive.wasi.WasiOptions;
 import run.endive.wasi.WasiPreview1;
@@ -131,6 +133,10 @@ class WasmRunStrategy extends CRunStrategy {
             builder.build();
         } catch (WasiExitException e) {
             exitCode = e.exitCode();
+        } catch (WasmException e) {
+            // setjmp/longjmp is Wasm exception handling: an uncaught one is a longjmp that no live setjmp took
+            throw new RuntimeException("WebAssembly run failed (uncaught Wasm exception, tag " + e.tagIdx()
+                    + ", arguments " + Arrays.toString(e.args()) + ": a longjmp that no live setjmp caught)", e);
         } catch (RuntimeException | StackOverflowError e) {
             throw new RuntimeException("WebAssembly run failed (" + e + ")", e);
         } finally {
