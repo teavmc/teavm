@@ -38,6 +38,7 @@ import org.teavm.interop.DelegateTo;
 import org.teavm.interop.Import;
 import org.teavm.interop.Intrinsified;
 import org.teavm.interop.NoSideEffects;
+import org.teavm.interop.Structure;
 import org.teavm.interop.Unmanaged;
 import org.teavm.jso.browser.Performance;
 import org.teavm.runtime.GC;
@@ -158,7 +159,7 @@ public final class TSystem extends TObject {
             GC.writeBarrier(dest);
         }
 
-        var offset = Address.align(Address.fromInt(0).add(RuntimeArray.class, 1), itemSize).toInt();
+        var offset = Address.align(Address.fromInt(Structure.sizeOf(RuntimeArray.class)), itemSize).toInt();
         Address srcAddress = src.toAddress().add(offset);
         srcAddress = srcAddress.add(itemSize * srcPos);
 
