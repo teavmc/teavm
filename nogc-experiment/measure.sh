@@ -174,7 +174,8 @@ teavm_build() { # <program> <dir> <extra teavm options...>
     java -Xmx"$TEAVM_JVM_MAX" -cp "$fixed" org.teavm.cli.TeaVMRunner "nogcexp.$program" -t c -d "$dir/c" -O 2 \
         "$@" -p "$out/classes" "$fixed" > "$dir/teavm.log" 2>&1 \
         || { echo "TeaVM failed for $program ($*):"; tail -30 "$dir/teavm.log"; return 1; }
-    "$CC" $cflags -o "$dir/$program$exe" "$dir/c/all.c" $ldflags -lm > "$dir/cc.log" 2>&1 \
+    # EXTRA_C: more C to compile and link with the program (a helper of its own)
+    "$CC" $cflags -o "$dir/$program$exe" "$dir/c/all.c" ${EXTRA_C:-} $ldflags -lm > "$dir/cc.log" 2>&1 \
         || { echo "compile failed for $program ($*):"; head -30 "$dir/cc.log"; return 1; }
 }
 
@@ -337,6 +338,34 @@ done
         echo "- WorkersRefused: BUILT, but must be refused"
     else
         echo "- WorkersRefused: refused, $(grep -c "no-GC thread" "$out/workers-refused/teavm.log") messages"
+    fi
+    echo
+} >> "$report"
+
+# C's own threads calling teavmc code (NoGcThreads.Callback, an audio callback's shape): CallbackThreads, ten runs
+# while main collects, and CallbacksRefused, each rule broken once, all six must be named (two of the no-GC rules,
+# the callback type's signature, three calls that may block in a non-blocking callback)
+{
+    echo "## Callbacks from C's own threads"
+    echo
+    helper="-I $here/c $here/c/callback_threads.c"
+    if EXTRA_C="$helper" teavm_build CallbackThreads "$out/callbacks" > /dev/null 2>&1; then
+        good=0
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            if [ "$(timeout 120 "$out/callbacks/CallbackThreads$exe" 2>&1 | tail -1)" = OK ]; then good=$((good + 1)); fi
+        done
+        echo "- CallbackThreads: $good of 10 runs right; one run: $("$out/callbacks/CallbackThreads$exe" 2>&1 | head -1)"
+    else
+        echo "- CallbackThreads: build FAILED"
+        tail -20 "$out/callbacks/teavm.log" "$out/callbacks/cc.log" 2> /dev/null | sed "s/^/    /"
+    fi
+    if teavm_build CallbacksRefused "$out/callbacks-refused" > /dev/null 2>&1; then
+        echo "- CallbacksRefused: BUILT, but must be refused"
+    else
+        log="$out/callbacks-refused/teavm.log"
+        echo "- CallbacksRefused: refused, $(grep -c -E "no-GC thread|non-blocking callback|cannot call the callback" "$log")" \
+            "messages of 6: no-GC $(grep -c "no-GC thread" "$log"), signature $(grep -c "cannot call the callback" "$log")," \
+            "may block $(grep -c "non-blocking callback" "$log")"
     fi
     echo
 } >> "$report"
