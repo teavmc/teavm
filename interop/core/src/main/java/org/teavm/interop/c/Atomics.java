@@ -22,32 +22,41 @@ import org.teavm.interop.Import;
  * Atomic access to native memory that threads share ({@link NoGcThreads} and the main thread with them). The address
  * must be aligned to the size of the value. The orders are those of {@code VarHandle}: {@code getAcquire} and
  * {@code setRelease} as named, compare-and-set and get-and-add sequentially consistent. Signed arithmetic wraps.
+ * Every one is lock-free on the 64-bit targets teavmc builds for, so a {@link NonBlocking} callback may use them.
  */
 public final class Atomics {
     private Atomics() {
     }
 
+    @NonBlocking
     @Import(name = "teavm_atomic_getIntAcquire")
     public static native int getIntAcquire(Address address);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_setIntRelease")
     public static native void setIntRelease(Address address, int value);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_compareAndSetInt")
     public static native boolean compareAndSetInt(Address address, int expected, int value);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_getAndAddInt")
     public static native int getAndAddInt(Address address, int delta);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_getLongAcquire")
     public static native long getLongAcquire(Address address);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_setLongRelease")
     public static native void setLongRelease(Address address, long value);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_compareAndSetLong")
     public static native boolean compareAndSetLong(Address address, long expected, long value);
 
+    @NonBlocking
     @Import(name = "teavm_atomic_getAndAddLong")
     public static native long getAndAddLong(Address address, long delta);
 }

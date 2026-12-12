@@ -47,6 +47,26 @@ public final class NoGcThreads {
         public abstract void run(Address argument);
     }
 
+    /**
+     * The base of a function type for a function that C calls, perhaps from a thread of its own that teavmc never
+     * started (an audio device's callback, a library's worker). A subclass declares the C signature as its one
+     * abstract method, with primitives, {@link Address}, structures and functions only; the function is named with
+     * {@link Function#get} and handed to C as a pointer:
+     *
+     * <pre>
+     * abstract static class DataCallback extends NoGcThreads.Callback {
+     *     &#64;NonBlocking
+     *     abstract void call(Address device, Address output, Address input, int frames);
+     * }
+     * AudioOut.open(48000, 2, Function.get(DataCallback.class, Audio.class, "fill"), state);
+     * </pre>
+     *
+     * <p>The compiler checks such a function, and all the code it can reach, as a thread's ({@link NoGcThreads}): it
+     * may run on any thread at any time. With {@link NonBlocking} on the abstract method it must not block either.</p>
+     */
+    public abstract static class Callback extends Function {
+    }
+
     /** Starts an operating-system thread running {@code entry(argument)}; returns a handle for {@link #join}. */
     @Import(name = "teavm_noGcThreadStart")
     public static native long start(Entry entry, Address argument);
