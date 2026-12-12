@@ -18,6 +18,7 @@ package nogcexp;
 import org.teavm.interop.Address;
 import org.teavm.interop.Function;
 import org.teavm.interop.Import;
+import org.teavm.interop.c.Atomics;
 import org.teavm.interop.c.Include;
 import org.teavm.interop.c.NoGcThreads;
 
@@ -105,7 +106,7 @@ public final class Workers {
 
     static boolean allDone(Address slots) {
         for (int w = 0; w < WORKERS; ++w) {
-            if (slots.add(w * (long) SLOT).add(16).getInt() == 0) {
+            if (Atomics.getIntAcquire(slots.add(w * (long) SLOT).add(16)) == 0) {
                 return false;
             }
         }
@@ -117,7 +118,7 @@ public final class Workers {
         int start = slot.add(8).getInt();
         int end = slot.add(12).getInt();
         slot.add(24).putLong(hashRange(data, start, end));
-        slot.add(16).putInt(1);
+        Atomics.setIntRelease(slot.add(16), 1);
     }
 
     // an ordered chain (each step needs the last), so the C compiler cannot shorten the passes

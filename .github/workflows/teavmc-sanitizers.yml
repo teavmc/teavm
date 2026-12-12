@@ -1,0 +1,61 @@
+# teavmc: our own programs under AddressSanitizer (with LeakSanitizer and UBSan's full set) and ThreadSanitizer, for
+# what plain C shows only at run time; each sanitizer has controls it must catch (sanitizers/run.sh). Runs on every
+# push that changes the C generator, the C runtime, the interop API or these programs.
+name: teavmc sanitizers
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: 'Sanitizers to run (asan, tsan)'
+        required: false
+        default: 'asan tsan'
+  push:
+    branches:
+      - 'experiment/no-gc'
+      - 'work/**'
+    paths:
+      - 'sanitizers/**'
+      - 'decode-pipeline/**'
+      - 'nogc-experiment/src/**'
+      - 'kernel-yuv/teavmc/**'
+      - 'interop/core/src/**'
+      - 'core/src/main/java/org/teavm/backend/c/**'
+      - 'core/src/main/resources/org/teavm/backend/c/**'
+      - 'core/src/main/java/org/teavm/runtime/**'
+      - 'classlib/src/main/java/**'
+      - '.github/workflows/teavmc-sanitizers.yml'
+jobs:
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6
+      - name: FFMS2, ffmpeg and clang
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libffms2-dev ffmpeg clang
+          clang --version | head -1
+      - name: Address-space randomization that ThreadSanitizer can map
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Build the TeaVM CLI
+        run: ./gradlew :tools:cli:shadowJar --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m"
+      - name: Sanitizers
+        env:
+          MODES: ${{ inputs.modes || 'asan tsan' }}
+        run: bash sanitizers/run.sh "$(ls tools/cli/build/libs/cli-*-all.jar | head -1)" build/sanitizers
+      - name: Summary
+        if: always()
+        run: '[ -f build/sanitizers/report.md ] && cat build/sanitizers/report.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sanitizers
+          path: |
+            build/sanitizers/report.md
+            build/sanitizers/*/*.log
+            build/sanitizers/c/*.log
