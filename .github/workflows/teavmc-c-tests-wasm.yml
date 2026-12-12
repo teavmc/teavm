@@ -137,6 +137,7 @@ jobs:
           if [ -s failed-dirs.txt ]; then tar -czf failed-c.tar.gz --exclude='*.o' -T failed-dirs.txt; ls -la failed-c.tar.gz; fi
           grep -h -o 'WebAssembly run failed ([^)<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c \
             | sort -rn | head -30 | tee wasm-failures.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo "tests run again in Endive's interpreter (compiled code let a longjmp escape, an Endive 1.3.0 defect): $(grep -h -o "again in Endive's interpreter" tests/build/test-results/test/*.xml 2> /dev/null | wc -l)" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "functions Endive ran interpreted (too large to compile): $(grep -h -o "using interpreted mode for WASM function index: [0-9]* (name: [^)]*" tests/build/test-results/test/*.xml 2> /dev/null | sed "s/.*name: //" | sort -u | wc -l)" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
