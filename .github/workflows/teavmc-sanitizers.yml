@@ -15,6 +15,7 @@ on:
       - 'work/**'
     paths:
       - 'sanitizers/**'
+      - 'kernel-whisper/**'
       - 'decode-pipeline/**'
       - 'nogc-experiment/src/**'
       - 'kernel-yuv/teavmc/**'

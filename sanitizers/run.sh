@@ -41,6 +41,7 @@ cp "$jar" "$fixed"
 rm -rf "$work"
 javac --release 21 -nowarn -cp "$fixed" -d "$out/classes" "$repo"/nogc-experiment/src/nogcexp/*.java \
     "$repo"/decode-pipeline/teavmc/src/pipeline/*.java "$repo/kernel-yuv/teavmc/src/kernelyuv/YuvKernel.java" \
+    "$repo/kernel-whisper/teavmc/src/kwhisper/KernelTile.java" \
     "$here"/src/sanitizers/*.java || exit 1
 
 teavm() { # <main class> <name> <options...>
@@ -57,6 +58,7 @@ teavm pipeline.RingCheck ringcheck
 teavm pipeline.Pipeline pipeline --gc none --min-heap 4 --max-heap 64 -e teavm_main
 teavm sanitizers.MemoryErrors memory-errors
 teavm sanitizers.Race race
+teavm kwhisper.KernelTile kernel-whisper --gc none --min-heap 4 --max-heap 64
 
 echo "== test video: testsrc2, 1280x720, 30 fps, $VIDEO_SECONDS s"
 ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=30" -t "$VIDEO_SECONDS" -c:v libx264 -preset veryfast \
@@ -136,7 +138,14 @@ for mode in $MODES; do
             caught control-overrun 'heap-buffer-overflow' "$dir/memory" overrun
             caught control-after-free 'heap-use-after-free' "$dir/memory" after-free
             caught control-leak 'detected memory leaks' "$dir/memory" leak
-            caught control-misaligned 'misaligned address' "$dir/memory" misaligned ;;
+            caught control-misaligned 'misaligned address' "$dir/memory" misaligned
+            # speech-model kernels (F2); -fno-strict-aliasing: one of them reads an int it wrote as a float
+            sources=(-mavx2 -mfma -mf16c -fno-strict-aliasing "$out/c/kernel-whisper/all.c")
+            clean kernel-whisper '^q8dot-lanes us' "$dir/kernel-whisper"
+            sources=(-mavx2 -mfma -mf16c "$repo/kernel-whisper/c/kernels.c")
+            clean kernel-whisper-c '^q8dot-lanes us' "$dir/kernel-whisper-c"
+            sources=(-mavx2 -mfma -mf16c -DINTRIN "$repo/kernel-whisper/c/kernels.c")
+            clean kernel-whisper-intrin '^q8dot us' "$dir/kernel-whisper-intrin" ;;
         tsan)
             sources=("$out/c/race/all.c")
             clean race-atomic '^atomic total=200000 of 200000$' "$dir/race" atomic
