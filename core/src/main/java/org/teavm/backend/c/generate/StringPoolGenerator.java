@@ -66,9 +66,15 @@ public class StringPoolGenerator {
         writer.println("for (int i = 0; i < " + size + "; ++i) {").indent();
         writer.println("TeaVM_String *s = " + poolVariable + "[i];");
         writer.println("if (s != NULL) {").indent();
-        writer.println("s = teavm_registerString(s);");
-        writer.println("((TeaVM_Object*) s)->header = stringHeader;");
-        writer.println(poolVariable + "[i] = s;");
+        // teavmc strict no-GC: no string is created at run time, so the literals (unique already) are the only
+        // ones intern() can meet; it enters them into its table when called, and start-up builds none
+        if (context.isNoGC()) {
+            writer.println("((TeaVM_Object*) s)->header = stringHeader;");
+        } else {
+            writer.println("s = teavm_registerString(s);");
+            writer.println("((TeaVM_Object*) s)->header = stringHeader;");
+            writer.println(poolVariable + "[i] = s;");
+        }
         writer.outdent().println("}");
         writer.outdent().println("}");
     }

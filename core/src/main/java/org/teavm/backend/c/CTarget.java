@@ -1241,6 +1241,12 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         includes.includePath("runtime.h");
         includes.includePath("strings.h");
 
+        // teavmc strict no-GC: the list serves class packing (string literals are the only objects) and nothing
+        // walks it, so only the classes the start-up names are listed; the others stay out of the binary when unused
+        if (noAllocation) {
+            types = List.of(ValueType.object("java.lang.Object"), ValueType.object("java.lang.Class"),
+                    ValueType.object("java.lang.String"));
+        }
         generateArrayOfClassReferences(context, writer, includes, types);
         generateMain(context, writer, includes, classes, types, typeLiterals);
         OutputFileUtil.write(writer, "main.c", buildTarget);
@@ -1251,6 +1257,13 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         List<String> allFiles = getGeneratedFiles(context, classes, types);
 
         BufferedCodeWriter writer = new BufferedCodeWriter(false);
+        // teavmc strict no-GC: _GNU_SOURCE makes MinGW use its own printf and float formatting, about 25 KB in a
+        // library that formats integers and strings only; the system C runtime does that
+        if (noAllocation) {
+            writer.println("#ifndef __USE_MINGW_ANSI_STDIO");
+            writer.println("#define __USE_MINGW_ANSI_STDIO 0");
+            writer.println("#endif");
+        }
         writer.println("#define _XOPEN_SOURCE");
         writer.println("#define __USE_XOPEN");
         writer.println("#define _GNU_SOURCE");
@@ -1368,16 +1381,19 @@ public class CTarget implements TeaVMTarget, TeaVMCHost {
         }
         generateVirtualTableHeaders(context, writer);
         writer.println("teavm_initStringPool();");
-        for (ValueType type : types) {
-            if (type instanceof ValueType.Object) {
-                if (isSpecialClass(context, ((ValueType.Object) type).getClassName())) {
-                    continue;
+        // teavmc strict no-GC: these only register static GC roots, and there is no collector to read them
+        if (!noAllocation) {
+            for (ValueType type : types) {
+                if (type instanceof ValueType.Object) {
+                    if (isSpecialClass(context, ((ValueType.Object) type).getClassName())) {
+                        continue;
+                    }
                 }
+                includes.includeType(type);
+                writer.println(context.getNames().forClassSystemInitializer(type) + "();");
             }
-            includes.includeType(type);
-            writer.println(context.getNames().forClassSystemInitializer(type) + "();");
+            writer.println("teavm_afterInitClasses();");
         }
-        writer.println("teavm_afterInitClasses();");
         generateStaticInitializerCalls(classContext, writer, classes);
         if (noAllocation) {
             // teavmc strict no-GC: class objects and the String initializer allocate, and fibers need the heap,
