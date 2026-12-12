@@ -21,6 +21,8 @@ on:
       - 'interop/core/src/**'
       - 'core/src/main/java/org/teavm/backend/c/**'
       - 'core/src/main/resources/org/teavm/backend/c/**'
+      - 'core/src/main/java/org/teavm/runtime/**'
+      - 'classlib/src/main/java/**'
       - '.github/workflows/teavmc-sanitizers.yml'
 jobs:
   sanitize:
