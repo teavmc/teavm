@@ -119,11 +119,11 @@ class CRunStrategy implements TestRunStrategy {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T extends Throwable> void sneakyThrow(Throwable e) throws T {
+    static <T extends Throwable> void sneakyThrow(Throwable e) throws T {
         throw (T) e;
     }
 
-    private static Throwable parseExceptionFile(File file) {
+    static Throwable parseExceptionFile(File file) {
         if (!file.exists() || file.length() == 0) {
             return null;
         }
@@ -320,7 +320,7 @@ class CRunStrategy implements TestRunStrategy {
         return thread;
     }
 
-    private boolean compile(File inputDir) throws IOException, InterruptedException {
+    boolean compile(File inputDir) throws IOException, InterruptedException {
         Compilation compilation = compilationMap.computeIfAbsent(inputDir.getPath(), k -> new Compilation());
         synchronized (compilation) {
             if (!compilation.started) {

@@ -30,6 +30,10 @@ final class PropertyNames {
     static final String C_ENV_SCRIPT = "teavm.junit.c.envScript";
     static final String C_LINE_NUMBERS = "teavm.junit.c.lineNumbers";
     static final String C_SHORT_FILE_NAMES = "teavm.junit.c.shortFileNames";
+    // teavmc: "wasm" runs the C tests as wasm32-wasi in Endive (WasmRunStrategy); its engine and heap
+    static final String C_RUNNER = "teavm.junit.c.runner";
+    static final String C_WASM_ENGINE = "teavm.junit.c.wasm.engine";
+    static final String C_WASM_MAX_HEAP = "teavm.junit.c.wasm.maxHeap";
     static final String MINIFIED = "teavm.junit.minified";
     static final String OPTIMIZED = "teavm.junit.optimized";
     static final String SOURCE_DIRS = "teavm.junit.sourceDirs";

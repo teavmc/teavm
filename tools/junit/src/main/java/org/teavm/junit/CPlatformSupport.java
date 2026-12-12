@@ -19,8 +19,11 @@ import static org.teavm.junit.PropertyNames.C_COMPILER;
 import static org.teavm.junit.PropertyNames.C_ENABLED;
 import static org.teavm.junit.PropertyNames.C_ENV_SCRIPT;
 import static org.teavm.junit.PropertyNames.C_LINE_NUMBERS;
+import static org.teavm.junit.PropertyNames.C_RUNNER;
 import static org.teavm.junit.PropertyNames.C_RUN_WRAPPER;
 import static org.teavm.junit.PropertyNames.C_SHORT_FILE_NAMES;
+import static org.teavm.junit.PropertyNames.C_WASM_ENGINE;
+import static org.teavm.junit.PropertyNames.C_WASM_MAX_HEAP;
 import static org.teavm.junit.PropertyNames.OPTIMIZED;
 import static org.teavm.junit.TestUtil.resourceToFile;
 import java.io.File;
@@ -49,9 +52,17 @@ class CPlatformSupport extends TestPlatformSupport<CTarget> {
     TestRunStrategy createRunStrategy(File outputDir) {
         String cCommand = System.getProperty(C_COMPILER);
         if (cCommand != null) {
+            if (isWasm()) {
+                return new WasmRunStrategy(cCommand, System.getProperty(C_ENV_SCRIPT),
+                        !"interpreter".equals(System.getProperty(C_WASM_ENGINE)));
+            }
             return new CRunStrategy(cCommand, System.getProperty(C_RUN_WRAPPER), System.getProperty(C_ENV_SCRIPT));
         }
         return null;
+    }
+
+    private static boolean isWasm() {
+        return "wasm".equals(System.getProperty(C_RUNNER));
     }
 
     @Override
@@ -152,6 +163,10 @@ class CPlatformSupport extends TestPlatformSupport<CTarget> {
         cTarget.setLineNumbersGenerated(Boolean.parseBoolean(System.getProperty(C_LINE_NUMBERS, "false")));
         if (System.getProperty(C_SHORT_FILE_NAMES, "false").equals("true")) {
             cTarget.setFileNames(new ShorteningFileNameProvider(new SimpleFileNameProvider()));
+        }
+        if (isWasm()) {
+            // a Wasm heap reservation is real linear memory, held by Endive in this JVM
+            cTarget.setMaxHeapSize(Integer.getInteger(C_WASM_MAX_HEAP, 64 * 1024 * 1024));
         }
         return cTarget;
     }

@@ -92,11 +92,19 @@ if (bootstrapWasmGCEnabled && bootstrapWasmGCPrebuiltCompiler == null) {
 
 val isWindowsOs = System.getProperty("os.name").lowercase().contains("win")
 val cCompilerOverridden = localProperties.get("teavm.tests.c.compiler").isPresent
-val defaultCCompiler = if (isWindowsOs) "compile-c-windows-fast.bat" else "compile-c-unix-fast.sh"
+// teavmc: `teavm.tests.c.runner=wasm` compiles the C tests to wasm32-wasi (zig cc) and runs them in Endive,
+// inside the test JVM
+val cRunner = localProperties.get("teavm.tests.c.runner").orElse("native").get()
+val cWasm = cRunner == "wasm"
+val defaultCCompiler = when {
+    cWasm -> if (isWindowsOs) "compile-c-wasm-zig.bat" else "compile-c-wasm-zig.sh"
+    isWindowsOs -> "compile-c-windows-fast.bat"
+    else -> "compile-c-unix-fast.sh"
+}
 val defaultCRunWrapper = if (isWindowsOs) "" else "bash run-process-unix-gdb.sh"
 // only run our own env setup script when we're compiling with our own default Windows compiler
 // script; a custom teavm.tests.c.compiler is expected to set up whatever environment it needs itself.
-val defaultCEnvScript = if (isWindowsOs && !cCompilerOverridden) "setup-msvc-env.bat" else ""
+val defaultCEnvScript = if (isWindowsOs && !cCompilerOverridden && !cWasm) "setup-msvc-env.bat" else ""
 
 // Blank values are treated as absent by localProperties, so `none` is used to explicitly disable
 // a wrapper or a script that is enabled by default.
@@ -147,6 +155,11 @@ tasks.withType<Test>().configureEach {
             .orElse(defaultCCompiler).get())
     systemProperty("teavm.junit.c.runWrapper", optionalCommand("teavm.tests.c.runWrapper", defaultCRunWrapper))
     systemProperty("teavm.junit.c.envScript", optionalCommand("teavm.tests.c.envScript", defaultCEnvScript))
+    systemProperty("teavm.junit.c.runner", cRunner)
+    systemProperty("teavm.junit.c.wasm.engine", localProperties.get("teavm.tests.c.wasm.engine")
+            .orElse("compiler").get())
+    systemProperty("teavm.junit.c.wasm.maxHeap", localProperties.get("teavm.tests.c.wasm.maxHeap")
+            .orElse("67108864").get())
     systemProperty("teavm.junit.c.shortFileNames", localProperties.get("teavm.tests.c.shortFileNames")
         .getOrElse(isWindowsOs.toString()))
 

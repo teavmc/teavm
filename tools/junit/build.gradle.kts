@@ -34,6 +34,11 @@ dependencies {
     implementation(project(":tools:core"))
     implementation(project(":tools:browser-runner"))
     runtimeOnly(project(":tools:deobfuscator-wasm-gc"))
+
+    // teavmc: WasmRunStrategy runs C tests compiled to wasm32-wasi in this JVM
+    implementation("run.endive:runtime:1.3.0")
+    implementation("run.endive:wasi:1.3.0")
+    implementation("run.endive:compiler:1.3.0")
 }
 
 teavmPublish {

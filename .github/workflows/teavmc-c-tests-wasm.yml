@@ -1,0 +1,98 @@
+# teavmc: TeaVM's own test suite on the C backend, with each test's C compiled to wasm32-wasi (zig cc) and run in
+# Endive inside the test JVM (PRP 0009, layer 2): a crash is a Wasm trap reported as the test's failure, and the run
+# is the same on every host. A push runs the smoke set; started by hand it runs "tests" (empty: all).
+# "cflags" go to the C compile, e.g. "-fsanitize=undefined -fsanitize-trap=undefined" makes undefined behaviour trap.
+name: teavmc C tests as WebAssembly
+on:
+  push:
+    branches:
+      - 'work/wasm'
+    paths:
+      - '.github/workflows/teavmc-c-tests-wasm.yml'
+      - 'tools/junit/src/main/java/org/teavm/junit/WasmRunStrategy.java'
+      - 'tests/compile-c-wasm-zig.sh'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, branch or tag to test (empty: the branch this runs on)'
+        required: false
+        default: ''
+      tests:
+        description: 'Gradle --tests filters, separated by spaces (empty: all)'
+        required: false
+        default: ''
+      engine:
+        description: 'Endive engine: compiler or interpreter'
+        required: false
+        default: 'compiler'
+      cflags:
+        description: 'Extra C flags for the wasm compile'
+        required: false
+        default: ''
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SMOKE: >-
+        org.teavm.classlib.java.io.BufferedWriterTest org.teavm.classlib.java.lang.StringBuilderTest
+        org.teavm.vm.EvaluationOrderTest org.teavm.classlib.java.util.ArrayListTest
+        org.teavm.classlib.java.io.FileTest org.teavm.classlib.java.lang.ThrowableTest org.teavm.vm.VMTest
+      ZIG_VERSION: 0.16.0
+      ZIG_SHA256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install zig
+        run: |
+          name=zig-x86_64-linux-$ZIG_VERSION
+          curl -fsSL --retry 5 -o zig.tar.xz "https://ziglang.org/download/$ZIG_VERSION/$name.tar.xz"
+          echo "$ZIG_SHA256  zig.tar.xz" | sha256sum -c -
+          tar -xJf zig.tar.xz -C "$RUNNER_TEMP"
+          echo "ZIG=$RUNNER_TEMP/$name/zig" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/$name/zig" version
+      - name: Tests on the C backend, as WebAssembly in Endive
+        env:
+          TESTS: ${{ github.event_name == 'push' && env.SMOKE || inputs.tests }}
+          ENGINE: ${{ inputs.engine || 'compiler' }}
+          TEAVM_WASM_CFLAGS: ${{ inputs.cflags }}
+        run: |
+          git log -1 --format='%h %s'
+          echo "engine $ENGINE, cflags '$TEAVM_WASM_CFLAGS', tests: ${TESTS:-all}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # A --tests filter goes to the tests module only: Gradle fails every other module's test task
+          # when the filter matches nothing there.
+          task=test
+          filter=()
+          for t in $TESTS; do task=:tests:test; filter+=(--tests "$t"); done
+          start=$(date +%s)
+          ./gradlew -Pteavm.tests.js=false -Pteavm.tests.wasm-gc=false -Pteavm.tests.c=true \
+            -Pteavm.tests.c.runner=wasm -Pteavm.tests.c.wasm.engine="$ENGINE" -Pteavm.tests.c.runWrapper=none \
+            "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" --continue "$task" "${filter[@]}" || rc=$?
+          echo "gradle test: $(( $(date +%s) - start )) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit ${rc:-0}
+      - name: Summary
+        if: always()
+        run: |
+          for f in tests/build/test-results/test/*.xml; do
+            [ -f "$f" ] || continue
+            grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$f" | head -1
+          done | awk -F'"' '{ t += $2; s += $4; f += $6; e += $8 } END { printf "tests %d, skipped %d, failures %d, errors %d\n", t, s, f, e }' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -l '<failure\|<error' tests/build/test-results/test/*.xml 2> /dev/null | sed 's#.*/TEST-##; s#\.xml$##' \
+            | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+          grep -h -o 'WebAssembly run failed ([^)<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c \
+            | sort -rn | head -30 | tee wasm-failures.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: c-wasm-test-results
+          path: |
+            failed-classes.txt
+            wasm-failures.txt
+            tests/build/test-results/test/*.xml
