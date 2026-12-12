@@ -1,6 +1,7 @@
 # teavmc: TeaVM's own test suite on the C backend, compiled at -O2 instead of upstream's -O0 (PRP 000C, U6):
 # "ubsan" aborts a test at the first undefined behaviour the sanitizer sees (signed overflow, shifts, float to int,
-# division by zero); "o2" has no extra flags, so optimisation can turn undefined behaviour into wrong results.
+# division by zero); "o2" has no extra flags, so optimisation can turn undefined behaviour into wrong results;
+# "asan" (by hand, input modes) adds AddressSanitizer and all of UBSan (null, alignment, pointer overflow, bounds).
 # Started by hand; "ref" tests another commit (the compiler script is written by this workflow, so any ref works).
 name: teavmc C tests, undefined behaviour (U6)
 on:
@@ -24,6 +25,10 @@ on:
         description: 'Extra C flags for both modes'
         required: false
         default: ''
+      modes:
+        description: 'Modes, a JSON list: ubsan (integer UB), o2 (no checks), asan (AddressSanitizer and all of UBSan)'
+        required: false
+        default: '["ubsan","o2"]'
       keep_c:
         description: 'Keep the generated C of the tests run (true or false)'
         required: false
@@ -33,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [ubsan, o2]
+        mode: ${{ fromJSON(inputs.modes || '["ubsan","o2"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -51,6 +56,9 @@ jobs:
           if [ "${{ matrix.mode }}" = ubsan ]; then
             flags="-O2 ${{ inputs.extra_cflags }} -fno-omit-frame-pointer -fsanitize=signed-integer-overflow,shift,float-cast-overflow,integer-divide-by-zero -fno-sanitize-recover=all"
           fi
+          if [ "${{ matrix.mode }}" = asan ]; then
+            flags="-O2 ${{ inputs.extra_cflags }} -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
+          fi
           # gcc 15 and 16 compile some bit-by-bit CRC loops into endless loops at -O2 (GCC PR 127964, fixed on
           # GCC master by r17-7187, in no release yet); jzlib's CRC table is one, so the zip tests crashed (U15).
           if gcc -Q --help=optimizers 2> /dev/null | grep -q -- '-foptimize-crc'; then
@@ -63,6 +71,7 @@ jobs:
       - name: Tests on the C backend
         env:
           UBSAN_OPTIONS: print_stacktrace=1
+          ASAN_OPTIONS: detect_leaks=0
           TESTS: ${{ inputs.tests }}
         run: |
           git log -1 --format='%h %s'
@@ -87,6 +96,8 @@ jobs:
             | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
           grep -h -o 'runtime error: [^<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c | sort -rn \
             | head -50 | tee ub-findings.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+          grep -h -o -E 'ERROR: AddressSanitizer: [a-z-]+[^<]{0,80}' tests/build/test-results/test/*.xml 2> /dev/null \
+            | sort | uniq -c | sort -rn | head -50 | tee asan-findings.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -94,6 +105,7 @@ jobs:
           path: |
             failed-classes.txt
             ub-findings.txt
+            asan-findings.txt
             tests/build/test-results/test/*.xml
       - uses: actions/upload-artifact@v7
         if: always() && inputs.keep_c == 'true'
