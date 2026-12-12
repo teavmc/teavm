@@ -25,6 +25,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Function;
 import run.endive.compiler.MachineFactoryCompiler;
 import run.endive.runtime.Instance;
@@ -39,16 +41,24 @@ import run.endive.wasm.WasmModule;
 /**
  * teavmc: runs the C test binary, compiled by the configured script to wasm32-wasi as {@code run_test.wasm}, inside
  * this JVM with Endive. A crash of the generated code is a Wasm trap, reported as the test's failure with Endive's
- * stack, and the run is the same on every host. The guest sees one host temp folder as {@code /tmp}; the test's
- * exception file is written there.
+ * stack, and the run is the same on every host. Each run gets a fresh host temp folder as its file system root
+ * (relative paths resolve there, as natively in the working directory), with {@code /tmp} inside it, where the test's
+ * exception file is written. The last few modules stay parsed and compiled, since TeaVM runs each test in two
+ * configurations, one after the other.
  */
 class WasmRunStrategy extends CRunStrategy {
-    private static final String GUEST_TMP = "/tmp";
     private static final String EXCEPTION_FILE = "teavm-test-exception.txt";
+    private static final int CACHED_MODULES = 4;
     private final boolean compiled;
-    private String loadedPath;
-    private WasmModule loadedModule;
-    private Function<Instance, Machine> loadedMachines;
+    private final Map<String, Loaded> loaded = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Loaded> eldest) {
+            return size() > CACHED_MODULES;
+        }
+    };
+
+    private record Loaded(WasmModule module, Function<Instance, Machine> machines) {
+    }
 
     WasmRunStrategy(String compilerCommand, String envScript, boolean compiled) {
         super(compilerCommand, null, envScript);
@@ -67,27 +77,25 @@ class WasmRunStrategy extends CRunStrategy {
             return;
         }
         synchronized (this) {
-            load(new File(sourcesDir, "run_test.wasm"));
-            var shared = Files.createTempDirectory("teavm-wasm-test");
+            var module = load(new File(sourcesDir, "run_test.wasm"));
+            var root = Files.createTempDirectory("teavm-wasm-test");
             try {
-                execute(run, shared);
+                Files.createDirectory(root.resolve("tmp"));
+                execute(run, module, root);
             } finally {
-                deleteTree(shared);
+                deleteTree(root);
             }
         }
     }
 
-    private void load(File wasm) {
-        if (wasm.getPath().equals(loadedPath)) {
-            return;
-        }
-        loadedPath = null;
-        loadedModule = Parser.parse(wasm.toPath());
-        loadedMachines = compiled ? MachineFactoryCompiler.compile(loadedModule) : null;
-        loadedPath = wasm.getPath();
+    private Loaded load(File wasm) {
+        return loaded.computeIfAbsent(wasm.getPath(), path -> {
+            var module = Parser.parse(wasm.toPath());
+            return new Loaded(module, compiled ? MachineFactoryCompiler.compile(module) : null);
+        });
     }
 
-    private void execute(TestRun run, Path shared) {
+    private void execute(TestRun run, Loaded module, Path root) {
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
         var args = new ArrayList<String>();
@@ -100,15 +108,16 @@ class WasmRunStrategy extends CRunStrategy {
                 .withStdout(stdout)
                 .withStderr(stderr)
                 .withArguments(args)
-                .withEnvironment("TEAVM_TEST_EXCEPTION_FILE", GUEST_TMP + "/" + EXCEPTION_FILE)
-                .withDirectory(GUEST_TMP, shared)
+                .withEnvironment("TEAVM_TEST_EXCEPTION_FILE", "/tmp/" + EXCEPTION_FILE)
+                .withDirectory("/", root)
+                .withDirectory("/tmp", root.resolve("tmp"))
                 .build();
         var exitCode = 0;
         try (var wasi = WasiPreview1.builder().withOptions(options).build()) {
             var store = new Store().addFunction(wasi.toHostFunctions());
-            var builder = Instance.builder(loadedModule).withImportValues(store.toImportValues());
-            if (loadedMachines != null) {
-                builder.withMachineFactory(loadedMachines);
+            var builder = Instance.builder(module.module()).withImportValues(store.toImportValues());
+            if (module.machines() != null) {
+                builder.withMachineFactory(module.machines());
             }
             builder.build();
         } catch (WasiExitException e) {
@@ -120,7 +129,7 @@ class WasmRunStrategy extends CRunStrategy {
             print(System.err, stderr);
         }
         if (exitCode != 0) {
-            var parsed = parseExceptionFile(shared.resolve(EXCEPTION_FILE).toFile());
+            var parsed = parseExceptionFile(root.resolve("tmp").resolve(EXCEPTION_FILE).toFile());
             if (parsed != null) {
                 sneakyThrow(parsed);
             }

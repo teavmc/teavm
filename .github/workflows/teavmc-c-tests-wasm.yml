@@ -1,7 +1,9 @@
 # teavmc: TeaVM's own test suite on the C backend, with each test's C compiled to wasm32-wasi (zig cc) and run in
 # Endive inside the test JVM (PRP 0009, layer 2): a crash is a Wasm trap reported as the test's failure, and the run
-# is the same on every host. A push runs the smoke set; started by hand it runs "tests" (empty: all).
-# "cflags" go to the C compile, e.g. "-fsanitize=undefined -fsanitize-trap=undefined" makes undefined behaviour trap.
+# is the same on every host. A push runs the smoke set, or the whole suite in five parallel shards when the commit
+# message says [wasm-full]; started by hand it runs "tests" (empty: the whole suite, sharded).
+# "cflags" go to the C compile, e.g. "-fsanitize=undefined -fsanitize-trap=undefined" makes undefined behaviour trap,
+# "-O0 -fno-sanitize=all" compiles about three times faster and runs compute-heavy tests about three times slower.
 name: teavmc C tests as WebAssembly
 on:
   push:
@@ -30,9 +32,39 @@ on:
         required: false
         default: ''
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          TESTS: ${{ inputs.tests }}
+        run: |
+          if [ "$EVENT" = push ] && ! printf '%s' "$MESSAGE" | grep -qF '[wasm-full]'; then
+            shards='["SMOKE"]'
+          elif [ -n "$TESTS" ]; then
+            shards=$(jq -cn --arg t "$TESTS" '[$t]')
+          else
+            shards=$(jq -cn '[
+              "org.teavm.classlib.java.util.*",
+              "org.teavm.classlib.java.time.* org.teavm.classlib.java.text.* org.teavm.classlib.java.net.* org.teavm.classlib.support.*",
+              "org.teavm.classlib.java.lang.* org.teavm.classlib.java.math.*",
+              "org.teavm.vm.* org.teavm.classlib.java.io.* org.teavm.classlib.java.nio.*",
+              "org.teavm.cinterop.* org.teavm.classlib.impl.* org.teavm.jso.* org.teavm.metaprogramming.* org.teavm.dependency.* org.teavm.tests.* org.teavm.junit.* org.teavm.extension.* org.teavm.runtime.* org.teavm.wasm.* org.teavm.scala.* org.teavm.model.* org.teavm.kotlin.* org.teavm.incremental.*"
+            ]')
+          fi
+          echo "shards=$shards" | tee -a "$GITHUB_OUTPUT"
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
     env:
       SMOKE: >-
         org.teavm.classlib.java.io.BufferedWriterTest org.teavm.classlib.java.lang.StringBuilderTest
@@ -59,7 +91,7 @@ jobs:
           "$RUNNER_TEMP/$name/zig" version
       - name: Tests on the C backend, as WebAssembly in Endive
         env:
-          TESTS: ${{ github.event_name == 'push' && env.SMOKE || inputs.tests }}
+          TESTS: ${{ matrix.shard == 'SMOKE' && env.SMOKE || matrix.shard }}
           ENGINE: ${{ inputs.engine || 'compiler' }}
           TEAVM_WASM_CFLAGS: ${{ inputs.cflags }}
         run: |
@@ -79,6 +111,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
+          echo "shard: ${{ matrix.shard }}" | tee -a "$GITHUB_STEP_SUMMARY"
           for f in tests/build/test-results/test/*.xml; do
             [ -f "$f" ] || continue
             grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$f" | head -1
@@ -88,10 +121,11 @@ jobs:
             | tee failed-classes.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
           grep -h -o 'WebAssembly run failed ([^)<]*' tests/build/test-results/test/*.xml 2> /dev/null | sort | uniq -c \
             | sort -rn | head -30 | tee wasm-failures.txt | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo "functions Endive ran interpreted (too large to compile): $(grep -h -o "using interpreted mode for WASM function index: [0-9]* (name: [^)]*" tests/build/test-results/test/*.xml 2> /dev/null | sed "s/.*name: //" | sort -u | wc -l)" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: c-wasm-test-results
+          name: c-wasm-test-results-${{ strategy.job-index }}
           path: |
             failed-classes.txt
             wasm-failures.txt
