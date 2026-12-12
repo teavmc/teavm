@@ -27,7 +27,8 @@ import org.teavm.interop.Address;
  * misaligned address (a fault on ARM in C).
  */
 public final class JvmAtomics {
-    static final VarHandle INT = JAVA_INT.varHandle(), LONG = JAVA_LONG.varHandle();
+    static final VarHandle INT = JAVA_INT.varHandle();
+    static final VarHandle LONG = JAVA_LONG.varHandle();
 
     private JvmAtomics() {
     }
@@ -65,6 +66,9 @@ public final class JvmAtomics {
     }
 
     static long at(Address a, int width) {
+        if (Memory.isHeap(value(a))) {
+            throw new UnsupportedOperationException("atomic access to a Java array");
+        }
         var address = check(value(a), width, "atomic access");
         if ((address & (width - 1)) != 0) {
             throw new IllegalArgumentException(String.format("atomic access of %d bytes at 0x%x: not aligned to %d",

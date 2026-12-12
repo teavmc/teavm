@@ -12,6 +12,8 @@ on:
       - 'interop/core/src/main/java/**'
       - 'classlib/src/main/java/**'
       - 'platform/src/main/java/**'
+      - 'interop/jvm/src/main/java/**'
+      - 'tests/src/test/java/org/teavm/jvmnative/**'
       - '.github/workflows/teavmc-checkstyle.yml'
 jobs:
   checkstyle:
@@ -27,4 +29,5 @@ jobs:
       - name: Checkstyle
         run: |
           ./gradlew --no-daemon --continue "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" \
-            :core:checkstyleMain :interop:core:checkstyleMain :classlib:checkstyleMain :platform:checkstyleMain
+            :core:checkstyleMain :interop:core:checkstyleMain :classlib:checkstyleMain :platform:checkstyleMain \
+            :interop:jvm:checkstyleMain :tests:checkstyleTest

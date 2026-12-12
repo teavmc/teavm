@@ -22,25 +22,17 @@ import java.lang.invoke.*;
 import java.nio.file.Path;
 import java.util.Optional;
 import org.teavm.interop.Address;
+import org.teavm.interop.Function;
+import org.teavm.interop.Structure;
 
 /**
  * Binds an {@code @Import} method to its C function through the FFM linker (decision D4): the class loader's
  * libraries, then {@code @Import(module = ...)}, then {@code -Dteavmc.jvm.libraries=<paths>}, then the C library.
- * {@code malloc}, {@code calloc}, {@code realloc} and {@code free} also keep {@link Memory}'s blocks (D3).
+ * {@code malloc}, {@code calloc}, {@code realloc} and {@code free} also keep {@link Memory}'s blocks (D3). A call with
+ * an argument over a Java array ({@code Address.ofData}, or the array itself) is made as a critical downcall (D10).
  */
 public final class JvmImports {
-    static final MethodHandle TO_SEGMENT, FROM_SEGMENT;
-
-    static {
-        try {
-            var lookup = MethodHandles.lookup();
-            TO_SEGMENT = lookup.findStatic(JvmImports.class, "segment", methodType(MemorySegment.class, Address.class));
-            FROM_SEGMENT = lookup.findStatic(JvmImports.class, "address", methodType(Address.class,
-                    MemorySegment.class));
-        } catch (ReflectiveOperationException e) {
-            throw new ExceptionInInitializerError(e);
-        }
-    }
+    private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
 
     private JvmImports() {
     }
@@ -49,22 +41,88 @@ public final class JvmImports {
             String library) throws ReflectiveOperationException {
         var target = find(symbol, library).orElseThrow(() -> new UnsatisfiedLinkError("teavmc-jvm: no C function "
                 + symbol + " for " + caller.lookupClass().getName() + "." + name));
-        var handle = Linker.nativeLinker().downcallHandle(target, descriptor(type));
-        for (var i = 0; i < type.parameterCount(); ++i) {
-            if (type.parameterType(i) == Address.class) {
-                handle = MethodHandles.filterArguments(handle, i, TO_SEGMENT);
-            }
-        }
-        if (type.returnType() == Address.class) {
-            handle = MethodHandles.filterReturnValue(handle, FROM_SEGMENT);
-        }
-        handle = handle.asType(type);
-        var keeper = blockKeeper(symbol, type);
-        if (keeper != null) {
-            handle = MethodHandles.insertArguments(MethodHandles.lookup().findStatic(JvmImports.class, symbol,
+        var handle = downcall(target, type);
+        if (blockKeeper(symbol, type) != null) {
+            handle = MethodHandles.insertArguments(LOOKUP.findStatic(JvmImports.class, symbol,
                     type.insertParameterTypes(0, MethodHandle.class)), 0, handle);
         }
         return new ConstantCallSite(handle);
+    }
+
+    /** A handle of the Java type {@code type} that calls the C function at {@code target}. */
+    static MethodHandle downcall(MemorySegment target, MethodType type) throws ReflectiveOperationException {
+        var descriptor = descriptor(type);
+        var handle = adapt(Linker.nativeLinker().downcallHandle(target, descriptor), type);
+        if (type.parameterList().stream().anyMatch(p -> !p.isPrimitive())) {
+            var critical = adapt(Linker.nativeLinker().downcallHandle(target, descriptor,
+                    Linker.Option.critical(true)), type);
+            var test = LOOKUP.findStatic(JvmImports.class, "anyHeap", methodType(boolean.class, Object[].class))
+                    .asCollector(Object[].class, type.parameterCount())
+                    .asType(type.changeReturnType(boolean.class));
+            handle = MethodHandles.guardWithTest(test, critical, handle);
+        }
+        // whatever a callback threw during the call comes out of it
+        var rethrow = LOOKUP.findStatic(JvmImports.class, "rethrow", methodType(void.class));
+        if (type.returnType() != void.class) {
+            var result = MethodHandles.identity(type.returnType());
+            return MethodHandles.filterReturnValue(handle, MethodHandles.foldArguments(result, rethrow));
+        }
+        return MethodHandles.filterReturnValue(handle, rethrow);
+    }
+
+    static void rethrow() throws Throwable {
+        var e = JvmFunctions.PENDING.getAndSet(null);
+        if (e != null) {
+            throw e;
+        }
+    }
+
+    static boolean anyHeap(Object[] arguments) {
+        for (var argument : arguments) {
+            if (argument != null && (argument.getClass().isArray()
+                    || argument instanceof Address a && Memory.isHeap(JvmAddress.value(a))
+                    || argument instanceof Structure s && Memory.isHeap(JvmStructure.value(s)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static MethodHandle adapt(MethodHandle handle, MethodType type) throws ReflectiveOperationException {
+        for (var i = 0; i < type.parameterCount(); ++i) {
+            if (!type.parameterType(i).isPrimitive()) {
+                handle = MethodHandles.filterArguments(handle, i, toSegment(type.parameterType(i)));
+            }
+        }
+        if (!type.returnType().isPrimitive()) {
+            handle = MethodHandles.filterReturnValue(handle, toObject(type.returnType()));
+        }
+        return handle.asType(type);
+    }
+
+    /** The other direction, for an upcall: a handle taking what C passes and returning what C expects. */
+    static MethodHandle adaptUpcall(MethodHandle handle) throws ReflectiveOperationException {
+        var type = handle.type();
+        for (var i = 0; i < type.parameterCount(); ++i) {
+            if (!type.parameterType(i).isPrimitive()) {
+                handle = MethodHandles.filterArguments(handle, i, toObject(type.parameterType(i)));
+            }
+        }
+        if (!type.returnType().isPrimitive()) {
+            handle = MethodHandles.filterReturnValue(handle, toSegment(type.returnType()));
+        }
+        return handle;
+    }
+
+    private static MethodHandle toSegment(Class<?> type) throws ReflectiveOperationException {
+        return LOOKUP.findStatic(JvmImports.class, "segment", methodType(MemorySegment.class, Object.class))
+                .asType(methodType(MemorySegment.class, type));
+    }
+
+    private static MethodHandle toObject(Class<?> type) throws ReflectiveOperationException {
+        var object = LOOKUP.findStatic(JvmImports.class, "object",
+                methodType(Object.class, Class.class, MemorySegment.class));
+        return MethodHandles.insertArguments(object, 0, type).asType(methodType(type, MemorySegment.class));
     }
 
     static Optional<MemorySegment> find(String symbol, String library) {
@@ -90,7 +148,8 @@ public final class JvmImports {
     }
 
     static MemoryLayout layout(Class<?> type) {
-        if (type == Address.class) {
+        if (type == Address.class || Structure.class.isAssignableFrom(type) || Function.class.isAssignableFrom(type)
+                || type.isArray() && type.getComponentType().isPrimitive()) {
             return ValueLayout.ADDRESS;
         }
         if (type == long.class) {
@@ -117,7 +176,7 @@ public final class JvmImports {
         if (type == double.class) {
             return ValueLayout.JAVA_DOUBLE;
         }
-        throw new IllegalArgumentException("teavmc-jvm: no C type for " + type.getName() + " in an @Import");
+        throw new IllegalArgumentException("teavmc-jvm: no C type for " + type.getName() + " in a C function");
     }
 
     static String blockKeeper(String symbol, MethodType type) {
@@ -132,12 +191,17 @@ public final class JvmImports {
         return type.equals(known) ? symbol : null;
     }
 
-    static MemorySegment segment(Address a) {
-        return MemorySegment.ofAddress(JvmAddress.value(a));
+    static MemorySegment segment(Object value) {
+        if (value != null && value.getClass().isArray()) {
+            return Memory.heapSegment(value);
+        }
+        var address = JvmCasts.pointer(value);
+        return Memory.isHeap(address) ? Memory.segment(address).asSlice(Memory.offset(address))
+                : MemorySegment.ofAddress(address);
     }
 
-    static Address address(MemorySegment s) {
-        return JvmAddress.of(s.address());
+    static Object object(Class<?> type, MemorySegment s) {
+        return JvmCasts.fromPointer(type, s.address());
     }
 
     static Address malloc(MethodHandle c, long size) throws Throwable {

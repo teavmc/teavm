@@ -97,6 +97,6 @@ public class FunctionIntrinsic implements Intrinsic {
         }
 
         context.importMethod(method, true);
-        context.writer().print("&").print(context.names().forMethod(method));
+        context.writer().print("((void*) &").print(context.names().forMethod(method)).print(")");
     }
 }

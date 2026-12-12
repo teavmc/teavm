@@ -21,13 +21,21 @@ import java.lang.instrument.Instrumentation;
  * Runs teavmc code (written against {@code org.teavm.interop}) on a plain JVM: {@code -javaagent:<this jar>
  * --enable-native-access=ALL-UNNAMED}. Native memory goes through FFM, every access checked against the blocks
  * {@code malloc} handed out; {@code @Import} functions bind through the FFM linker. TeaVM itself reads the original
- * class files, so the C build is unchanged.
+ * class files, so the C build is unchanged. With {@code =include=<package or class prefix>} only those classes are
+ * rewritten, besides {@code Address} and {@code Structure} themselves.
  */
 public final class Agent {
     private Agent() {
     }
 
     public static void premain(String args, Instrumentation instrumentation) {
-        instrumentation.addTransformer(new Rewriter());
+        var include = "";
+        if (args != null) {
+            if (!args.startsWith("include=")) {
+                throw new IllegalArgumentException("teavmc-jvm: unknown agent option " + args);
+            }
+            include = args.substring("include=".length()).replace('.', '/');
+        }
+        instrumentation.addTransformer(new Rewriter(include));
     }
 }
