@@ -70,7 +70,8 @@ head -2 "$out/native-overrun.txt"
 head -3 "$out/native-throw.txt"
 java -Xmx768m -cp "$(native "$fixed")" org.teavm.cli.TeaVMRunner org.teavm.jvmnative.NativeCheck -t c \
     -d "$(native "$out/native-c")" -O 2 -p "$(native "$out/classes")" "$(native "$fixed")" > "$out/teavm-native.log" 2>&1
-"$CC" -O2 -w -o "$out/native-c-run" "$out/native-c/all.c" -lm
+# gcc 14 and later refuse mismatched pointer types; -w would hide them
+"$CC" -O2 -w -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -o "$out/native-c-run" "$out/native-c/all.c" -lm
 "$out/native-c-run" | tr -d '\r' > "$out/native-c.txt"
 diff "$out/native-jvm.txt" "$out/native-c.txt"
 

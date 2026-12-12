@@ -225,9 +225,10 @@ public class AddressIntrinsic implements Intrinsic {
                     context.writer().print("))");
                 } else {
                     var type = (ValueType.Array) invocation.getMethod().parameterType(0);
-                    context.writer().print("TEAVM_ARRAY_DATA(");
+                    // (void*), the C type of Address: a typed pointer is refused where a C prototype names another
+                    context.writer().print("((void*) TEAVM_ARRAY_DATA(");
                     context.emit(invocation.getArguments().get(0));
-                    context.writer().print(", ").printType(type.getItemType()).print(")");
+                    context.writer().print(", ").printType(type.getItemType()).print("))");
                 }
                 break;
             }

@@ -92,9 +92,7 @@ public final class NativeCheck {
             item.next = item;
         } else {
             var block = malloc(8);
-            // through memory: inline, TeaVM passes the typed C function uncast, which clang 23 rejects
-            block.putAddress((Address) (Object) Function.get(Compare.class, NativeCheck.class, "failing"));
-            qsort(block, 2, 4, block.getAddress());
+            qsort(block, 2, 4, (Address) (Object) Function.get(Compare.class, NativeCheck.class, "failing"));
         }
     }
 
