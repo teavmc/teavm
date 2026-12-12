@@ -31,7 +31,9 @@ import org.teavm.interop.Import;
  * not declared {@code NonBlocking} itself. Java code needs no declaration: the compiler sees its body.</p>
  *
  * <p>On an {@link Import} it is the author's promise that the C function never blocks; the compiler cannot check
- * C. A spin loop that waits on an atomic is not seen either, nor is work that is merely too slow: measure those.</p>
+ * C. Never on the call that starts or registers a callback (an audio device's start): such a call may block, and may
+ * run the callback before it returns. A spin loop that waits on an atomic is not seen either, nor is work that is
+ * merely too slow: measure those.</p>
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
