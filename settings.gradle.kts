@@ -28,7 +28,7 @@ plugins {
 rootProject.name = "teavm"
 
 include("core")
-include("interop:core")
+include("interop:core", "interop:jvm")
 include("extension:apis", "extension:spi", "extension:spi-util", "extension:processor", "extension:bridge")
 include("metaprogramming:api", "metaprogramming:impl")
 include("jso:core", "jso:apis", "jso:impl")

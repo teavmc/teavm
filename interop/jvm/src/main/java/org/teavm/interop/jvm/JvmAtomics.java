@@ -65,6 +65,9 @@ public final class JvmAtomics {
     }
 
     static long at(Address a, int width) {
+        if (Memory.isHeap(value(a))) {
+            throw new UnsupportedOperationException("atomic access to a Java array");
+        }
         var address = check(value(a), width, "atomic access");
         if ((address & (width - 1)) != 0) {
             throw new IllegalArgumentException(String.format("atomic access of %d bytes at 0x%x: not aligned to %d",

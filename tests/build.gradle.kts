@@ -90,6 +90,17 @@ if (bootstrapWasmGCEnabled && bootstrapWasmGCPrebuiltCompiler == null) {
     }
 }
 
+// Lets tests of native code (org.teavm.jvmnative) run on the JVM too, see interop/jvm.
+// `teavm.tests.jvm.agent=false` turns it off.
+val jvmAgent = configurations.create("jvmAgent") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    jvmAgent(project(":interop:jvm"))
+}
+val jvmAgentEnabled = localProperties.get("teavm.tests.jvm.agent").orElse("true").get().toBoolean()
+
 val isWindowsOs = System.getProperty("os.name").lowercase().contains("win")
 val cCompilerOverridden = localProperties.get("teavm.tests.c.compiler").isPresent
 val defaultCCompiler = if (isWindowsOs) "compile-c-windows-fast.bat" else "compile-c-unix-fast.sh"
@@ -170,6 +181,14 @@ tasks.withType<Test>().configureEach {
 
     maxParallelForks = (Runtime.getRuntime().availableProcessors() * 2 / 3).coerceAtLeast(1)
     maxHeapSize = "800m"
+    if (jvmAgentEnabled) {
+        inputs.files(jvmAgent)
+        val agentFiles = jvmAgent.incoming.files
+        jvmArgumentProviders.add(CommandLineArgumentProvider {
+            listOf("-javaagent:" + agentFiles.singleFile.absolutePath + "=include=org.teavm.jvmnative",
+                    "--enable-native-access=ALL-UNNAMED")
+        })
+    }
     useJUnitPlatform()
 }
 

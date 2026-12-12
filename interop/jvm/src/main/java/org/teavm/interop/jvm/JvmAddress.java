@@ -16,7 +16,7 @@
 package org.teavm.interop.jvm;
 
 import static java.lang.foreign.ValueLayout.*;
-import static org.teavm.interop.jvm.Memory.ALL;
+import static org.teavm.interop.jvm.Memory.segment;
 import static org.teavm.interop.jvm.Memory.check;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
@@ -56,7 +56,10 @@ public final class JvmAddress {
     }
 
     public static boolean same(Object a, Object b) {
-        return a == b || a instanceof Address x && b instanceof Address y && value(x) == value(y);
+        return a == b
+                || a instanceof Address x && b instanceof Address y && value(x) == value(y)
+                || a instanceof Structure s && b instanceof Structure t
+                        && JvmStructure.value(s) == JvmStructure.value(t);
     }
 
     public static Address add(Address a, int offset) {
@@ -68,7 +71,7 @@ public final class JvmAddress {
     }
 
     public static Address add(Address a, Class<?> type, int offset) {
-        throw new UnsupportedOperationException("Address.add(Class, int): Structure on the JVM is not built yet (D9)");
+        return of(value(a) + (long) JvmStructure.sizeOf(type) * offset);
     }
 
     public static boolean isLessThan(Address a, Address b) {
@@ -88,71 +91,72 @@ public final class JvmAddress {
     }
 
     public static Structure toStructure(Address a) {
-        throw new UnsupportedOperationException("Address.toStructure: Structure on the JVM is not built yet (D9)");
+        // the checkcast that follows gives it its real type
+        return JvmStructure.of(Structure.class, value(a));
     }
 
     public static byte getByte(Address a) {
-        return ALL.get(JAVA_BYTE, check(value(a), 1, "read"));
+        return segment(value(a)).get(JAVA_BYTE, check(value(a), 1, "read"));
     }
 
     public static short getShort(Address a) {
-        return ALL.get(JAVA_SHORT_UNALIGNED, check(value(a), 2, "read"));
+        return segment(value(a)).get(JAVA_SHORT_UNALIGNED, check(value(a), 2, "read"));
     }
 
     public static char getChar(Address a) {
-        return ALL.get(JAVA_CHAR_UNALIGNED, check(value(a), 2, "read"));
+        return segment(value(a)).get(JAVA_CHAR_UNALIGNED, check(value(a), 2, "read"));
     }
 
     public static int getInt(Address a) {
-        return ALL.get(JAVA_INT_UNALIGNED, check(value(a), 4, "read"));
+        return segment(value(a)).get(JAVA_INT_UNALIGNED, check(value(a), 4, "read"));
     }
 
     public static long getLong(Address a) {
-        return ALL.get(JAVA_LONG_UNALIGNED, check(value(a), 8, "read"));
+        return segment(value(a)).get(JAVA_LONG_UNALIGNED, check(value(a), 8, "read"));
     }
 
     public static float getFloat(Address a) {
-        return ALL.get(JAVA_FLOAT_UNALIGNED, check(value(a), 4, "read"));
+        return segment(value(a)).get(JAVA_FLOAT_UNALIGNED, check(value(a), 4, "read"));
     }
 
     public static double getDouble(Address a) {
-        return ALL.get(JAVA_DOUBLE_UNALIGNED, check(value(a), 8, "read"));
+        return segment(value(a)).get(JAVA_DOUBLE_UNALIGNED, check(value(a), 8, "read"));
     }
 
     public static Address getAddress(Address a) {
-        return of(ALL.get(ADDRESS_UNALIGNED, check(value(a), ADDRESS.byteSize(), "read")).address());
+        return of(segment(value(a)).get(ADDRESS_UNALIGNED, check(value(a), ADDRESS.byteSize(), "read")).address());
     }
 
     public static void putByte(Address a, byte v) {
-        ALL.set(JAVA_BYTE, check(value(a), 1, "write"), v);
+        segment(value(a)).set(JAVA_BYTE, check(value(a), 1, "write"), v);
     }
 
     public static void putShort(Address a, short v) {
-        ALL.set(JAVA_SHORT_UNALIGNED, check(value(a), 2, "write"), v);
+        segment(value(a)).set(JAVA_SHORT_UNALIGNED, check(value(a), 2, "write"), v);
     }
 
     public static void putChar(Address a, char v) {
-        ALL.set(JAVA_CHAR_UNALIGNED, check(value(a), 2, "write"), v);
+        segment(value(a)).set(JAVA_CHAR_UNALIGNED, check(value(a), 2, "write"), v);
     }
 
     public static void putInt(Address a, int v) {
-        ALL.set(JAVA_INT_UNALIGNED, check(value(a), 4, "write"), v);
+        segment(value(a)).set(JAVA_INT_UNALIGNED, check(value(a), 4, "write"), v);
     }
 
     public static void putLong(Address a, long v) {
-        ALL.set(JAVA_LONG_UNALIGNED, check(value(a), 8, "write"), v);
+        segment(value(a)).set(JAVA_LONG_UNALIGNED, check(value(a), 8, "write"), v);
     }
 
     public static void putFloat(Address a, float v) {
-        ALL.set(JAVA_FLOAT_UNALIGNED, check(value(a), 4, "write"), v);
+        segment(value(a)).set(JAVA_FLOAT_UNALIGNED, check(value(a), 4, "write"), v);
     }
 
     public static void putDouble(Address a, double v) {
-        ALL.set(JAVA_DOUBLE_UNALIGNED, check(value(a), 8, "write"), v);
+        segment(value(a)).set(JAVA_DOUBLE_UNALIGNED, check(value(a), 8, "write"), v);
     }
 
     public static void putAddress(Address a, Address v) {
-        ALL.set(ADDRESS_UNALIGNED, check(value(a), ADDRESS.byteSize(), "write"),
+        segment(value(a)).set(ADDRESS_UNALIGNED, check(value(a), ADDRESS.byteSize(), "write"),
                 MemorySegment.ofAddress(value(v)));
     }
 
@@ -173,7 +177,7 @@ public final class JvmAddress {
     }
 
     public static void fill(Address a, byte value, int count) {
-        ALL.asSlice(check(value(a), count, "fill"), count).fill(value);
+        segment(value(a)).asSlice(check(value(a), count, "fill"), count).fill(value);
     }
 
     public static void fillZero(Address a, int count) {
@@ -181,7 +185,7 @@ public final class JvmAddress {
     }
 
     public static void moveMemoryBlock(Address source, Address target, int count) {
-        MemorySegment.copy(ALL, check(value(source), count, "read"), ALL,
+        MemorySegment.copy(segment(value(source)), check(value(source), count, "read"), segment(value(target)),
                 check(value(target), count, "write"), count);
     }
 
@@ -189,6 +193,41 @@ public final class JvmAddress {
     }
 
     public static Address ofObject(Object object) {
-        throw new UnsupportedOperationException("Address.ofObject has no meaning on the JVM (D11)");
+        if (object instanceof Structure s) {
+            return JvmStructure.toAddress(s);
+        }
+        throw new UnsupportedOperationException("Address.ofObject has a meaning on the JVM only for a Structure (D11)");
+    }
+
+    public static Address ofData(byte[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(char[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(short[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(int[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(long[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(float[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(double[] data) {
+        return of(Memory.ofArray(data));
+    }
+
+    public static Address ofData(Object[] data) {
+        throw new UnsupportedOperationException("Address.ofData(Object[]) has no meaning on the JVM");
     }
 }

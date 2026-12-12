@@ -16,26 +16,33 @@
 package org.teavm.interop.jvm;
 
 import static java.lang.constant.ConstantDescs.*;
+import static org.teavm.interop.jvm.Kinds.INTEROP;
 import java.lang.classfile.*;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.instruction.BranchInstruction;
+import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.*;
 import java.lang.instrument.ClassFileTransformer;
 import java.nio.charset.StandardCharsets;
 import java.security.ProtectionDomain;
 import java.util.Map;
+import org.teavm.interop.jvm.Kinds.Kind;
 
 /**
- * Rewrites classes as the JVM loads them (decisions D2, D4, D5, D6 of PRP 0007's groundwork): calls on
- * {@code Address}, {@code Function}, {@code NoGcThreads} and {@code Atomics} go to this package, reference
- * comparisons compare addresses by number, and {@code native} methods marked {@code @Import} get a body that calls C
- * through FFM.
+ * Rewrites classes as the JVM loads them (decisions D2 and D4 to D10 of PRP 0007's groundwork): calls on
+ * {@code Address}, {@code Structure}, {@code Function}, {@code NoGcThreads} and {@code Atomics} go to this package,
+ * fields of structures become memory accesses, casts between pointer types convert, reference comparisons compare
+ * addresses by number, and {@code native} methods marked {@code @Import} get a body that calls C through FFM.
  */
 final class Rewriter implements ClassFileTransformer {
-    static final String INTEROP = "org/teavm/interop/";
     static final ClassDesc ADDRESS = ClassDesc.of("org.teavm.interop.Address"),
+            STRUCTURE = ClassDesc.of("org.teavm.interop.Structure"),
             JVM_ADDRESS = ClassDesc.of("org.teavm.interop.jvm.JvmAddress"),
+            JVM_STRUCTURE = ClassDesc.of("org.teavm.interop.jvm.JvmStructure"),
+            JVM_CASTS = ClassDesc.of("org.teavm.interop.jvm.JvmCasts"),
             JVM_IMPORTS = ClassDesc.of("org.teavm.interop.jvm.JvmImports");
     // static calls on these interop classes go to the method of the same name in the class here
     static final Map<String, ClassDesc> STATICS = Map.of(
@@ -44,23 +51,35 @@ final class Rewriter implements ClassFileTransformer {
             INTEROP + "c/NoGcThreads", ClassDesc.of("org.teavm.interop.jvm.JvmThreads"),
             INTEROP + "c/Atomics", ClassDesc.of("org.teavm.interop.jvm.JvmAtomics"));
     static final MethodTypeDesc SAME = MethodTypeDesc.of(CD_boolean, CD_Object, CD_Object);
-    static final DirectMethodHandleDesc BOOTSTRAP = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC,
+    static final MethodTypeDesc CAST = MethodTypeDesc.of(CD_Object, CD_Object, CD_Class);
+    static final DirectMethodHandleDesc IMPORT = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC,
             JVM_IMPORTS, "bootstrap", MethodTypeDesc.of(CD_CallSite, CD_MethodHandles_Lookup, CD_String,
                     CD_MethodType, CD_String, CD_String));
+    static final DirectMethodHandleDesc FIELD = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC,
+            JVM_STRUCTURE, "field", MethodTypeDesc.of(CD_CallSite, CD_MethodHandles_Lookup, CD_String,
+                    CD_MethodType));
     static final byte[] MARK = INTEROP.getBytes(StandardCharsets.US_ASCII);
+
+    private final String include;
+
+    Rewriter(String include) {
+        this.include = include;
+    }
 
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain,
             byte[] bytes) {
         if (name == null || name.startsWith("java/") || name.startsWith("jdk/") || name.startsWith("sun/")
-                || name.startsWith("com/sun/") || name.startsWith("javax/")) {
+                || name.startsWith("com/sun/") || name.startsWith("javax/")
+                || name.startsWith(INTEROP + "jvm/")) {
             return null;
         }
         try {
-            if (name.equals(INTEROP + "Address")) {
+            if (name.equals(INTEROP + "Address") || name.equals(INTEROP + "Structure")) {
                 return withValueField(bytes);
             }
-            if (name.startsWith(INTEROP) || !mentionsInterop(bytes)) {
+            if (name.equals(INTEROP + "Function") || name.equals(INTEROP + "c/NoGcThreads")
+                    || name.equals(INTEROP + "c/Atomics") || !name.startsWith(include) || !concerns(bytes, loader)) {
                 return null;
             }
             return rewrite(bytes, loader);
@@ -76,7 +95,8 @@ final class Rewriter implements ClassFileTransformer {
                 ClassTransform.endHandler(b -> b.withField("jvmValue", CD_long, ClassFile.ACC_PUBLIC)));
     }
 
-    static boolean mentionsInterop(byte[] bytes) {
+    // the class names interop, or uses a member of a structure class that another file declares
+    static boolean concerns(byte[] bytes, ClassLoader loader) {
         outer:
         for (var i = 0; i + MARK.length <= bytes.length; ++i) {
             for (var j = 0; j < MARK.length; ++j) {
@@ -85,6 +105,12 @@ final class Rewriter implements ClassFileTransformer {
                 }
             }
             return true;
+        }
+        for (var entry : ClassFile.of().parse(bytes).constantPool()) {
+            if (entry instanceof MemberRefEntry member
+                    && Kinds.of(member.owner().asInternalName(), loader) == Kind.STRUCTURE) {
+                return true;
+            }
         }
         return false;
     }
@@ -102,17 +128,26 @@ final class Rewriter implements ClassFileTransformer {
                 b.with(e);
             }
         };
-        return files.transformClass(files.parse(bytes),
-                imports.andThen(ClassTransform.transformingMethodBodies(Rewriter::rewriteCode)));
+        return files.transformClass(files.parse(bytes), imports.andThen(
+                ClassTransform.transformingMethodBodies((b, e) -> rewriteCode(b, e, loader))));
     }
 
-    static void rewriteCode(CodeBuilder b, CodeElement e) {
+    static void rewriteCode(CodeBuilder b, CodeElement e, ClassLoader loader) {
         switch (e) {
-            case InvokeInstruction i when owner(i).equals(INTEROP + "Address") && i.opcode() == Opcode.INVOKEVIRTUAL ->
-                b.invokestatic(JVM_ADDRESS, i.name().stringValue(), i.typeSymbol().insertParameterTypes(0, ADDRESS));
-            case InvokeInstruction i when i.opcode() == Opcode.INVOKESTATIC
-                    && STATICS.get(owner(i)) instanceof ClassDesc target ->
-                b.invokestatic(target, i.name().stringValue(), i.typeSymbol());
+            case InvokeInstruction i -> rewriteCall(b, i, loader);
+            case FieldInstruction f when (f.opcode() == Opcode.GETFIELD || f.opcode() == Opcode.PUTFIELD)
+                    && kind(f.owner().asInternalName(), loader) == Kind.STRUCTURE -> {
+                var owner = f.owner().asSymbol();
+                var type = f.opcode() == Opcode.GETFIELD ? MethodTypeDesc.of(f.typeSymbol(), owner)
+                        : MethodTypeDesc.of(CD_void, owner, f.typeSymbol());
+                b.invokedynamic(DynamicCallSiteDesc.of(FIELD, f.name().stringValue(), type));
+            }
+            case TypeCheckInstruction t when t.opcode() == Opcode.CHECKCAST
+                    && kind(t.type().asInternalName(), loader) != Kind.OTHER -> {
+                b.ldc(t.type().asSymbol());
+                b.invokestatic(JVM_CASTS, "cast", CAST);
+                b.with(e);
+            }
             case BranchInstruction j when j.opcode() == Opcode.IF_ACMPEQ -> {
                 b.invokestatic(JVM_ADDRESS, "same", SAME);
                 b.ifne(j.target());
@@ -125,8 +160,28 @@ final class Rewriter implements ClassFileTransformer {
         }
     }
 
-    static String owner(InvokeInstruction i) {
-        return i.owner().asInternalName();
+    private static void rewriteCall(CodeBuilder b, InvokeInstruction i, ClassLoader loader) {
+        var owner = i.owner().asInternalName();
+        var name = i.name().stringValue();
+        var type = i.typeSymbol();
+        if (i.opcode() == Opcode.INVOKEVIRTUAL && owner.equals(INTEROP + "Address")) {
+            b.invokestatic(JVM_ADDRESS, name, type.insertParameterTypes(0, ADDRESS));
+        } else if (i.opcode() == Opcode.INVOKEVIRTUAL && (name.equals("toAddress") || name.equals("cast"))
+                && type.parameterCount() == 0 && kind(owner, loader) == Kind.STRUCTURE) {
+            b.invokestatic(JVM_STRUCTURE, name, type.insertParameterTypes(0, STRUCTURE));
+        } else if (i.opcode() == Opcode.INVOKESTATIC && STATICS.get(owner) instanceof ClassDesc target) {
+            b.invokestatic(target, name, type);
+        } else if (i.opcode() == Opcode.INVOKESTATIC && (name.equals("sizeOf") || name.equals("add"))
+                && type.parameterCount() > 0 && type.parameterType(0).equals(CD_Class)
+                && kind(owner, loader) == Kind.STRUCTURE) {
+            b.invokestatic(JVM_STRUCTURE, name, type);
+        } else {
+            b.with(i);
+        }
+    }
+
+    private static Kind kind(String name, ClassLoader loader) {
+        return Kinds.of(name, loader);
     }
 
     // { C name, library } of an @Import, or null
@@ -162,7 +217,7 @@ final class Rewriter implements ClassFileTransformer {
                 code.loadLocal(kind, slot);
                 slot += kind.slotSize();
             }
-            code.invokedynamic(DynamicCallSiteDesc.of(BOOTSTRAP, m.methodName().stringValue(), type, symbol, library));
+            code.invokedynamic(DynamicCallSiteDesc.of(IMPORT, m.methodName().stringValue(), type, symbol, library));
             code.return_(TypeKind.from(type.returnType()));
         })));
     }
