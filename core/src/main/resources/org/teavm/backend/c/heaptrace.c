@@ -25,6 +25,22 @@
     uint8_t* teavm_gc_markMap = NULL;
 #endif
 
+/* teavmc: the heap guard of the WebAssembly test run (wasm32 only). These hooks tell the host which heap bytes are
+   free; the host refuses a read of free heap outside a collection, so the first use of a lost object fails at that
+   access instead of later at a wild address. */
+#ifndef TEAVM_WASM_GUARD
+    #define TEAVM_WASM_GUARD 0
+#endif
+#if TEAVM_WASM_GUARD
+    #define TEAVM_GUARD_IMPORT(name) __attribute__((import_module("teavm_guard"), import_name(#name)))
+    TEAVM_GUARD_IMPORT(allocate) void teavm_guard_allocate(void* address, int32_t size);
+    TEAVM_GUARD_IMPORT(free) void teavm_guard_free(void* address, int32_t size);
+    TEAVM_GUARD_IMPORT(move) void teavm_guard_move(void* from, void* to, int32_t size);
+    TEAVM_GUARD_IMPORT(gcStarted) void teavm_guard_gcStarted(void);
+    TEAVM_GUARD_IMPORT(gcCompleted) void teavm_guard_gcCompleted(void);
+    TEAVM_GUARD_IMPORT(heapResized) void teavm_guard_heapResized(void* heap, int32_t size);
+#endif
+
 static inline void teavm_gc_print(wchar_t* s) {
     teavm_printWString(s);
 }
@@ -67,6 +83,9 @@ static wchar_t* teavm_gc_dumpDirectory = NULL;
 #endif
 
 void teavm_gc_allocate(void* address, int32_t size) {
+    #if TEAVM_WASM_GUARD
+        teavm_guard_allocate(address, size);
+    #endif
     #if TEAVM_MEMORY_TRACE
         teavm_gc_assertAddress(address);
         teavm_gc_assertSize(size);
@@ -101,6 +120,9 @@ void teavm_gc_allocate(void* address, int32_t size) {
 }
 
 void teavm_gc_free(void* address, int32_t size) {
+    #if TEAVM_WASM_GUARD
+        teavm_guard_free(address, size);
+    #endif
     #if TEAVM_MEMORY_TRACE
         teavm_gc_assertAddress(address);
         teavm_gc_assertSize(size);
@@ -218,6 +240,9 @@ void teavm_gc_mark(void* address) {
 }
 
 void teavm_gc_move(void* from, void* to, int32_t size) {
+    #if TEAVM_WASM_GUARD
+        teavm_guard_move(from, to, size);
+    #endif
     #if TEAVM_MEMORY_TRACE
         teavm_gc_assertAddress(from);
         teavm_gc_assertAddress(to);
@@ -403,6 +428,9 @@ FILE* teavm_gc_openDumpFile(wchar_t* name) {
 #endif
 
 void teavm_gc_gcStarted(int32_t full) {
+    #if TEAVM_WASM_GUARD
+        teavm_guard_gcStarted();
+    #endif
     #if TEAVM_MEMORY_TRACE
         teavm_writeHeapMemory("start");
         teavm_gc_checkHeapConsistency(false, false);
@@ -498,6 +526,9 @@ void teavm_gc_defragCompleted() {
 #endif
 
 void teavm_gc_gcCompleted() {
+    #if TEAVM_WASM_GUARD
+        teavm_guard_gcCompleted();
+    #endif
     #if TEAVM_GC_STATS
         teavm_gc_endTime = teavm_currentTimeNano();
         teavm_gc_printStats();
@@ -506,6 +537,9 @@ void teavm_gc_gcCompleted() {
 }
 
 void teavm_gc_heapResized(int64_t newSize) {
+    #if TEAVM_WASM_GUARD
+        teavm_guard_heapResized(teavm_gc_heapAddress, (int32_t) newSize);
+    #endif
     #if TEAVM_GC_STATS
         wchar_t buffer[TEAVM_GC_LOG_BUFFER_SIZE];
 

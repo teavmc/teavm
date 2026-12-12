@@ -29,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 import run.endive.compiler.MachineFactoryCompiler;
+import run.endive.runtime.ByteArrayMemory;
+import run.endive.runtime.HostFunction;
 import run.endive.runtime.Instance;
 import run.endive.runtime.Machine;
 import run.endive.runtime.Store;
@@ -115,7 +117,14 @@ class WasmRunStrategy extends CRunStrategy {
         var exitCode = 0;
         try (var wasi = WasiPreview1.builder().withOptions(options).build()) {
             var store = new Store().addFunction(wasi.toHostFunctions());
+            var guard = WasmHeapGuard.isUsedBy(module.module()) ? new WasmHeapGuard() : null;
+            if (guard != null) {
+                store.addFunction(guard.functions().toArray(new HostFunction[0]));
+            }
             var builder = Instance.builder(module.module()).withImportValues(store.toImportValues());
+            if (guard != null) {
+                builder.withMemoryFactory(limits -> new GuardedMemory(new ByteArrayMemory(limits), guard));
+            }
             if (module.machines() != null) {
                 builder.withMachineFactory(module.machines());
             }

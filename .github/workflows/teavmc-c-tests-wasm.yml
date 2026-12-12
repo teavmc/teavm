@@ -3,6 +3,7 @@
 # is the same on every host. A push runs the smoke set, or the whole suite in five parallel shards when the commit
 # message says [wasm-full]; started by hand it runs "tests" (empty: the whole suite, sharded).
 # "cflags" go to the C compile, e.g. "-fsanitize=undefined -fsanitize-trap=undefined" makes undefined behaviour trap,
+# "-DTEAVM_WASM_GUARD=1" turns on the heap guard (also [wasm-guard] in a pushed commit's message),
 # "-O0 -fno-sanitize=all" compiles about three times faster and runs compute-heavy tests about three times slower.
 name: teavmc C tests as WebAssembly
 on:
@@ -36,13 +37,20 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      cflags: ${{ steps.plan.outputs.cflags }}
     steps:
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
           MESSAGE: ${{ github.event.head_commit.message }}
           TESTS: ${{ inputs.tests }}
+          CFLAGS: ${{ inputs.cflags }}
         run: |
+          # [wasm-guard] in a pushed commit's message builds with the heap guard (WasmHeapGuard)
+          if [ "$EVENT" = push ] && printf '%s' "$MESSAGE" | grep -qF '[wasm-guard]'; then
+            CFLAGS="$CFLAGS -DTEAVM_WASM_GUARD=1"
+          fi
+          echo "cflags=$CFLAGS" | tee -a "$GITHUB_OUTPUT"
           if [ "$EVENT" = push ] && ! printf '%s' "$MESSAGE" | grep -qF '[wasm-full]'; then
             shards='["SMOKE"]'
           elif [ -n "$TESTS" ]; then
@@ -93,7 +101,7 @@ jobs:
         env:
           TESTS: ${{ matrix.shard == 'SMOKE' && env.SMOKE || matrix.shard }}
           ENGINE: ${{ inputs.engine || 'compiler' }}
-          TEAVM_WASM_CFLAGS: ${{ inputs.cflags }}
+          TEAVM_WASM_CFLAGS: ${{ needs.plan.outputs.cflags }}
         run: |
           git log -1 --format='%h %s'
           echo "engine $ENGINE, cflags '$TEAVM_WASM_CFLAGS', tests: ${TESTS:-all}" | tee -a "$GITHUB_STEP_SUMMARY"
