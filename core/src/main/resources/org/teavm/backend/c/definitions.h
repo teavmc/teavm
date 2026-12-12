@@ -43,6 +43,15 @@
     #define TEAVM_APPLE 1
 #endif
 
+/* teavmc: WebAssembly with WASI preview 1 (clang or zig cc, target wasm32-wasip1 / wasm32-wasi). It stays a
+   TEAVM_UNIX platform, as Emscripten does; TEAVM_WASI marks where wasi-libc lacks a POSIX call (signals, timers,
+   mmap, users). */
+#define TEAVM_WASI 0
+#ifdef __wasi__
+    #undef TEAVM_WASI
+    #define TEAVM_WASI 1
+#endif
+
 /* teavmc: marks @Export functions and a library's entry function; build a library with -fvisibility=hidden (not
    needed on Windows) and the linker keeps only these and what they reach. */
 #if TEAVM_WINDOWS

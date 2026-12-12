@@ -4,9 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if TEAVM_UNIX
+#if TEAVM_UNIX && !TEAVM_WASI
     #include <unistd.h>
     #include <sys/mman.h>
+#endif
+#if TEAVM_WASI
+    #include <stdio.h>
 #endif
 
 #if TEAVM_WINDOWS
@@ -43,6 +46,27 @@ static int64_t teavm_gc_pageSize;
     }
     static void teavm_virtualUncommit(void* address, int64_t size) {
         mprotect(address, size, PROT_NONE);
+    }
+    static int64_t teavm_pageSize() {
+        return 1 << 16;
+    }
+#elif TEAVM_WASI
+    /* teavmc: Wasm linear memory has no reserve-then-commit; a reserve is a real, zeroed allocation (memory.grow
+       underneath), commit does nothing and uncommit keeps the bytes, as mprotect does on Linux. Address 0 is valid
+       Wasm memory, so a failed allocation must stop here instead of letting the heap start at NULL. */
+    static void* teavm_virtualAlloc(int64_t size) {
+        void* result = size > 0 && (uint64_t) size <= SIZE_MAX ? aligned_alloc(1 << 16, (size_t) size) : NULL;
+        if (result == NULL) {
+            fprintf(stderr, "teavm: cannot allocate %lld bytes of heap in Wasm linear memory\n", (long long) size);
+            fflush(stderr);
+            abort();
+        }
+        memset(result, 0, (size_t) size);
+        return result;
+    }
+    static void teavm_virtualCommit(void* address, int64_t size) {
+    }
+    static void teavm_virtualUncommit(void* address, int64_t size) {
     }
     static int64_t teavm_pageSize() {
         return 1 << 16;

@@ -4,7 +4,7 @@
 #include <locale.h>
 #include <time.h>
 
-#if TEAVM_UNIX
+#if TEAVM_UNIX && !TEAVM_WASI
     #include <signal.h>
     #if TEAVM_APPLE
         #include <unistd.h>
@@ -20,8 +20,13 @@
     #include <pspkernel.h>
 #endif
 
-#if TEAVM_UNIX && !TEAVM_APPLE && !defined(__EMSCRIPTEN__)
+#if TEAVM_UNIX && !TEAVM_APPLE && !defined(__EMSCRIPTEN__) && !TEAVM_WASI
     static timer_t teavm_queueTimer;
+#endif
+#if TEAVM_WASI
+    /* teavmc: one thread, no signals. teavm_interrupt marks that an event came in; the next wait returns at once,
+       as the pending SIGRTMIN makes it do on Linux. */
+    static int teavm_interrupted = 0;
 #endif
 #if TEAVM_APPLE
     static int teavm_pipefd[2];
@@ -37,6 +42,8 @@ void teavm_initFiber() {
             setlocale(LC_ALL, "");
             pipe(teavm_pipefd);
             fcntl(teavm_pipefd[0], F_SETFL, O_NONBLOCK);
+        #elif TEAVM_WASI
+            setlocale(LC_ALL, "");
         #elif !defined(__EMSCRIPTEN__)
             setlocale (LC_ALL, "");
 
@@ -86,6 +93,21 @@ void teavm_initFiber() {
         }
         void teavm_interrupt() {
             abort();
+        }
+    #elif TEAVM_WASI
+        void teavm_waitFor(int64_t timeout) {
+            if (teavm_interrupted) {
+                teavm_interrupted = 0;
+                return;
+            }
+            struct timespec ts;
+            ts.tv_sec = (time_t) (timeout / 1000);
+            ts.tv_nsec = (long) ((timeout % 1000) * 1000000L);
+            nanosleep(&ts, NULL);
+        }
+
+        void teavm_interrupt() {
+            teavm_interrupted = 1;
         }
     #elif TEAVM_APPLE
         void teavm_waitFor(int64_t timeout) {

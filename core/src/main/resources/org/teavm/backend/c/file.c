@@ -14,8 +14,18 @@
 #include <stdio.h>
 #include <dirent.h>
 #include <utime.h>
-#include <pwd.h>
 #include <string.h>
+
+#if TEAVM_WASI
+/* teavmc: WASI has no users; the host may pass HOME in the environment. */
+int32_t teavm_file_homeDirectory(char16_t** result) {
+    const char* home = getenv("HOME");
+    int32_t length;
+    *result = teavm_mbToChar16(home != NULL && home[0] != '\0' ? home : "/", &length);
+    return length;
+}
+#else
+#include <pwd.h>
 
 int32_t teavm_file_homeDirectory(char16_t** result) {
     struct passwd *pw = getpwuid(getuid());
@@ -23,6 +33,7 @@ int32_t teavm_file_homeDirectory(char16_t** result) {
     *result = teavm_mbToChar16(pw->pw_dir, &length);
     return length;
 }
+#endif
 
 int32_t teavm_file_workDirectory(char16_t** result) {
     long pathMax;
