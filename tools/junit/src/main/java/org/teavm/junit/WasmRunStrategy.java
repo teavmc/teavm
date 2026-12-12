@@ -82,13 +82,23 @@ class WasmRunStrategy extends CRunStrategy {
         }
         synchronized (this) {
             var module = load(new File(sourcesDir, "run_test.wasm"));
-            var root = Files.createTempDirectory("teavm-wasm-test");
-            try {
-                Files.createDirectory(root.resolve("tmp"));
-                execute(run, module, root);
-            } finally {
-                deleteTree(root);
+            if (!runIn(run, module.module(), module.machines())) {
+                // Endive 1.3.0: a Wasm exception (here a longjmp) thrown by compiled code is not caught by a handler
+                // in a function too large to compile, which runs interpreted; the interpreter alone gets it right
+                System.err.println("teavmc: Endive's compiled code let a longjmp escape an interpreted function; "
+                        + "running " + run.getArgument() + " again in Endive's interpreter");
+                runIn(run, module.module(), null);
             }
+        }
+    }
+
+    private boolean runIn(TestRun run, WasmModule module, Function<Instance, Machine> machines) throws IOException {
+        var root = Files.createTempDirectory("teavm-wasm-test");
+        try {
+            Files.createDirectory(root.resolve("tmp"));
+            return execute(run, module, machines, root);
+        } finally {
+            deleteTree(root);
         }
     }
 
@@ -99,7 +109,8 @@ class WasmRunStrategy extends CRunStrategy {
         });
     }
 
-    private void execute(TestRun run, Loaded module, Path root) {
+    /** Returns false, printing nothing, when compiled code let a Wasm exception escape: then run it interpreted. */
+    private boolean execute(TestRun run, WasmModule module, Function<Instance, Machine> machines, Path root) {
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
         var args = new ArrayList<String>();
@@ -117,31 +128,38 @@ class WasmRunStrategy extends CRunStrategy {
                 .withDirectory("/tmp", root.resolve("tmp"))
                 .build();
         var exitCode = 0;
+        var retry = false;
         try (var wasi = WasiPreview1.builder().withOptions(options).build()) {
             var store = new Store().addFunction(wasi.toHostFunctions());
-            var guard = WasmHeapGuard.isUsedBy(module.module()) ? new WasmHeapGuard() : null;
+            var guard = WasmHeapGuard.isUsedBy(module) ? new WasmHeapGuard() : null;
             if (guard != null) {
                 store.addFunction(guard.functions().toArray(new HostFunction[0]));
             }
-            var builder = Instance.builder(module.module()).withImportValues(store.toImportValues());
+            var builder = Instance.builder(module).withImportValues(store.toImportValues());
             if (guard != null) {
                 builder.withMemoryFactory(limits -> new GuardedMemory(new ByteArrayMemory(limits), guard));
             }
-            if (module.machines() != null) {
-                builder.withMachineFactory(module.machines());
+            if (machines != null) {
+                builder.withMachineFactory(machines);
             }
             builder.build();
         } catch (WasiExitException e) {
             exitCode = e.exitCode();
         } catch (WasmException e) {
+            if (machines != null) {
+                retry = true;
+                return false;
+            }
             // setjmp/longjmp is Wasm exception handling: an uncaught one is a longjmp that no live setjmp took
             throw new RuntimeException("WebAssembly run failed (uncaught Wasm exception, tag " + e.tagIdx()
                     + ", arguments " + Arrays.toString(e.args()) + ": a longjmp that no live setjmp caught)", e);
         } catch (RuntimeException | StackOverflowError e) {
             throw new RuntimeException("WebAssembly run failed (" + e + ")", e);
         } finally {
-            print(System.out, stdout);
-            print(System.err, stderr);
+            if (!retry) {
+                print(System.out, stdout);
+                print(System.err, stderr);
+            }
         }
         if (exitCode != 0) {
             var parsed = parseExceptionFile(root.resolve("tmp").resolve(EXCEPTION_FILE).toFile());
@@ -150,6 +168,7 @@ class WasmRunStrategy extends CRunStrategy {
             }
             throw new RuntimeException("Test failed with exit code " + exitCode);
         }
+        return true;
     }
 
     private static void print(PrintStream target, ByteArrayOutputStream bytes) {
