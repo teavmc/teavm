@@ -38,12 +38,12 @@ import org.teavm.interop.jvm.Kinds.Kind;
  * addresses by number, and {@code native} methods marked {@code @Import} get a body that calls C through FFM.
  */
 final class Rewriter implements ClassFileTransformer {
-    static final ClassDesc ADDRESS = ClassDesc.of("org.teavm.interop.Address"),
-            STRUCTURE = ClassDesc.of("org.teavm.interop.Structure"),
-            JVM_ADDRESS = ClassDesc.of("org.teavm.interop.jvm.JvmAddress"),
-            JVM_STRUCTURE = ClassDesc.of("org.teavm.interop.jvm.JvmStructure"),
-            JVM_CASTS = ClassDesc.of("org.teavm.interop.jvm.JvmCasts"),
-            JVM_IMPORTS = ClassDesc.of("org.teavm.interop.jvm.JvmImports");
+    static final ClassDesc ADDRESS = ClassDesc.of("org.teavm.interop.Address");
+    static final ClassDesc STRUCTURE = ClassDesc.of("org.teavm.interop.Structure");
+    static final ClassDesc JVM_ADDRESS = ClassDesc.of("org.teavm.interop.jvm.JvmAddress");
+    static final ClassDesc JVM_STRUCTURE = ClassDesc.of("org.teavm.interop.jvm.JvmStructure");
+    static final ClassDesc JVM_CASTS = ClassDesc.of("org.teavm.interop.jvm.JvmCasts");
+    static final ClassDesc JVM_IMPORTS = ClassDesc.of("org.teavm.interop.jvm.JvmImports");
     // static calls on these interop classes go to the method of the same name in the class here
     static final Map<String, ClassDesc> STATICS = Map.of(
             INTEROP + "Address", JVM_ADDRESS,

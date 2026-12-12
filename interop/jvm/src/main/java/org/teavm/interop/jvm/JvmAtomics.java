@@ -27,7 +27,8 @@ import org.teavm.interop.Address;
  * misaligned address (a fault on ARM in C).
  */
 public final class JvmAtomics {
-    static final VarHandle INT = JAVA_INT.varHandle(), LONG = JAVA_LONG.varHandle();
+    static final VarHandle INT = JAVA_INT.varHandle();
+    static final VarHandle LONG = JAVA_LONG.varHandle();
 
     private JvmAtomics() {
     }

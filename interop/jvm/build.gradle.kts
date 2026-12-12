@@ -34,7 +34,8 @@ dependencies {
     compileOnly(project(":interop:core"))
 }
 
-tasks.jar {
+// every Jar task: the published artifact is relocateJar (dependency-relocation plugin), not jar
+tasks.withType<Jar>().configureEach {
     manifest {
         attributes("Premain-Class" to "org.teavm.interop.jvm.Agent")
     }
